@@ -32,6 +32,11 @@ export function isTerminalSseEvent(event: string) {
   return event === 'done' || event === 'error';
 }
 
+/** 一次执行已收到终态后，不再应用同一次 SSE replay 中的迟到消息或澄清。 */
+export function acceptsRunEvent(terminalObserved: boolean) {
+  return !terminalObserved;
+}
+
 export function isHeartbeatEvent(event: string) {
   return event === 'ping' || event === 'heartbeat';
 }

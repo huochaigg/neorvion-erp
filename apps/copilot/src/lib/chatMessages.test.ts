@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   composeVisibleMessages,
+  originalUserForRetry,
   pendingUserMessage,
   seedConversationWithUser,
   turnHasTerminalAssistant,
@@ -8,6 +9,19 @@ import {
   visibleMessageKey,
 } from './chatMessages';
 import type { Message } from '@/types';
+
+describe('重新执行关联', () => {
+  it('重发的执行再次中断时仍找到原始用户消息', () => {
+    const messages = [
+      user(1, '分析近期售后情况'), assistant(2, '', 'INTERRUPTED'),
+      user(3, '查询库存'), assistant(4, '有库存'),
+      { ...assistant(5, '', 'INTERRUPTED'), retry_of_message_id: 2 },
+      { ...assistant(6, '', 'INTERRUPTED'), retry_of_message_id: 5 },
+    ];
+    expect(originalUserForRetry(messages, messages[4]! as Message)?.content).toBe('分析近期售后情况');
+    expect(originalUserForRetry(messages, messages[5]! as Message)?.content).toBe('分析近期售后情况');
+  });
+});
 
 function user(id: number, content: string): Message {
   return {
@@ -159,6 +173,20 @@ describe('composeVisibleMessages', () => {
       agentRun: null,
       connectionState: 'DISCONNECTED',
     });
+    expect(visible[1]?.status).toBe('INTERRUPTED');
+  });
+
+  it('终态消息不沿用流式阶段的补参卡片', () => {
+    const terminal = assistant(180, '', 'INTERRUPTED');
+    const visible = composeVisibleMessages({
+      messages: [user(179, '分析近期售后情况'), { ...terminal, intent_status: null }],
+      pendingUser: null, pendingFromIndex: 0, showLiveAssistant: false,
+      draft: '请说明是继续补充之前的参数，还是开始新的查询。',
+      tools: [], evidences: [], analysisStatus: '', agentRun: null,
+      intentStatus: { resolution_id: 'old', status_text: '需要澄清', decision: 'AMBIGUOUS', intents: [], problem_types: [], missing_slots: [], pending: true, clarification: '旧澄清', agents: [], skills: [] },
+    });
+    expect(visible).toHaveLength(2);
+    expect(visible[1]?.content).toBe('');
     expect(visible[1]?.status).toBe('INTERRUPTED');
   });
 

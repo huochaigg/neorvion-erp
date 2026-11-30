@@ -1,6 +1,7 @@
 import { ApiError } from '@neorvion/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  acceptsRunEvent,
   canRetryMessage,
   classifySubscribeFailure,
   hasRunnableDetails,
@@ -17,6 +18,21 @@ import {
 } from './runConnection';
 
 describe('runConnection', () => {
+  it('历史终态到达后拒绝同一执行的迟到澄清与消息', () => {
+    const seen = new Set<number>();
+    let terminal = false;
+    const accepted: string[] = [];
+    for (const frame of [
+      { seq: 1, event: 'done' },
+      { seq: 2, event: 'intent_clarification' },
+      { seq: 3, event: 'message' },
+    ]) {
+      if (!rememberEventSeq(seen, frame.seq) || !acceptsRunEvent(terminal)) continue;
+      accepted.push(frame.event);
+      if (frame.event === 'done') terminal = true;
+    }
+    expect(accepted).toEqual(['done']);
+  });
   it('终态消息不再展示永久 Loading', () => {
     expect(isTerminalMessageStatus('INTERRUPTED')).toBe(true);
     expect(isTerminalMessageStatus('TIMED_OUT')).toBe(true);

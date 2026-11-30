@@ -29,6 +29,25 @@ export function turnHasTerminalAssistant(messages: Message[], fromIndex: number)
     .some((item) => item.role === 'assistant' && item.status !== 'RUNNING');
 }
 
+/** 重试的助手消息可能不紧邻原用户气泡，沿审计关联找到原始问题。 */
+export function originalUserForRetry(messages: Message[], assistant: Message): Message | null {
+  let sourceId = assistant.retry_of_message_id ?? assistant.id;
+  const visited = new Set<number>();
+  let sourceIndex = -1;
+  while (!visited.has(sourceId)) {
+    visited.add(sourceId);
+    sourceIndex = messages.findIndex((item) => item.id === sourceId && item.role === 'assistant');
+    const parent = sourceIndex >= 0 ? messages[sourceIndex]?.retry_of_message_id : null;
+    if (parent == null) break;
+    sourceId = parent;
+  }
+  if (sourceIndex < 0) return null;
+  for (let index = sourceIndex - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role === 'user') return messages[index] ?? null;
+  }
+  return null;
+}
+
 export function seedConversationWithUser(
   detail: ConversationDetail | undefined,
   conversationId: number,
@@ -99,7 +118,8 @@ export function composeVisibleMessages(input: {
     analysis_status: input.analysisStatus,
     agent_runs: input.agentRun ? [input.agentRun] : last?.agent_runs ?? [],
     skill_runs: input.skillRuns?.length ? input.skillRuns : last?.skill_runs ?? [],
-    intent_status: input.intentStatus ?? last?.intent_status ?? null,
+    intent_status: last?.status && last.status !== 'RUNNING' && last.status !== 'COMPLETED'
+      ? null : input.intentStatus ?? last?.intent_status ?? null,
     last_event_seq: last?.last_event_seq,
     live: last?.live,
     interrupt_reason: last?.interrupt_reason,

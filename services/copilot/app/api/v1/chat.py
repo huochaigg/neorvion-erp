@@ -49,6 +49,18 @@ router = APIRouter(prefix="/chat", tags=["copilot-chat"])
 logger = logging.getLogger(__name__)
 
 
+async def _preflight_active(service: PersistentChatService, turn, context: CopilotContext) -> bool:
+    """预检可能等待模型或数据库；恢复后先核对终态并撤销本轮残留补参。"""
+    if await service.still_running(turn):
+        return True
+    from app.intent.store import IntentContextStore
+    from app.skills.pending import PendingSkillService
+
+    await PendingSkillService(service.session, context).cancel_request(turn.conversation_id, turn.request_id)
+    await IntentContextStore(service.session, context).discard_interrupted_request(turn.conversation_id, turn.request_id)
+    return False
+
+
 def _messages(payload: ChatRequest) -> list[ModelMessage]:
     return [{"role": item.role, "content": item.content} for item in payload.messages]
 
@@ -242,8 +254,12 @@ async def chat(
                 except AppError as exc:
                     await service.fail_before_run(turn, exc.code)
                     raise
+            if not await _preflight_active(service, turn, context):
+                raise AppError("原任务已结束，请重新发送", code=40985, status_code=409)
             if isinstance(skill_session, (PendingSkillPrompt, IntentClarification)):
-                await service.complete_without_run(turn, skill_session.answer, runtime)
+                if not await service.complete_without_run(turn, skill_session.answer, runtime):
+                    await _preflight_active(service, turn, context)
+                    raise AppError("原任务已结束，请重新发送", code=40985, status_code=409)
                 await reservation.release()
                 return ok(
                     ChatResponse(
@@ -412,6 +428,17 @@ async def chat_stream(
                         selector_adapter=workflow.adapter,
                         recent_messages=_history_dicts(turn.history),
                     )
+                    if not await _preflight_active(service, turn, context):
+                        from app.services.conversations import ConversationService
+
+                        snapshot = await ConversationService(cast(AsyncSession, db), context).prepare_subscribe(
+                            turn.conversation_id, turn.message_id
+                        )
+                        yield _sse(snapshot.event_name(), snapshot.to_event() | {"conversation_id": turn.conversation_id})
+                        completed = True
+                        await reservation.release()
+                        quota_released = True
+                        return
                     if intent_resolution is not None and intent_resolution.public_status:
                         yield _sse(
                             "intent_resolved",
@@ -423,7 +450,18 @@ async def chat_stream(
                             },
                         )
                     if isinstance(skill_session, (PendingSkillPrompt, IntentClarification)):
-                        await service.complete_without_run(turn, skill_session.answer, runtime)
+                        if not await service.complete_without_run(turn, skill_session.answer, runtime):
+                            await _preflight_active(service, turn, context)
+                            from app.services.conversations import ConversationService
+
+                            snapshot = await ConversationService(cast(AsyncSession, db), context).prepare_subscribe(
+                                turn.conversation_id, turn.message_id
+                            )
+                            yield _sse(snapshot.event_name(), snapshot.to_event() | {"conversation_id": turn.conversation_id})
+                            completed = True
+                            await reservation.release()
+                            quota_released = True
+                            return
                         await reservation.release()
                         quota_released = True
                         completed = True

@@ -286,6 +286,13 @@ async def prepare_chat_skill(
             code=40988,
             status_code=409,
         )
+    source_task = task
+    if isinstance(resumed, (ResumedSkillInput, ResumedSkillPlan)):
+        original = resumed.pending.selection_snapshot.get("origin_task")
+        if isinstance(original, str) and original.strip():
+            source_task = original
+        elif isinstance(resumed, ResumedSkillInput) and isinstance(resumed.values.get("query"), str):
+            source_task = resumed.values["query"]
     catalog_snapshot = await SkillCatalog(db, context).snapshot()
     catalog = list(catalog_snapshot.entries)
     routing_plan = (
@@ -343,7 +350,7 @@ async def prepare_chat_skill(
             "RESUMED",
             "从当前会话的持久化 Pending Skill 恢复并重新校验权限",
             1.0,
-            TaskClassifier().classify(task),
+            TaskClassifier().classify(source_task),
             catalog_trace={
                 "query_latency_ms": catalog_snapshot.query_latency_ms,
                 "scanned_count": catalog_snapshot.scanned_count,
@@ -357,7 +364,7 @@ async def prepare_chat_skill(
             "RESUMED",
             "从当前会话的持久化 Pending Skill Plan 恢复并重新校验权限",
             1.0,
-            TaskClassifier().classify(task),
+            TaskClassifier().classify(source_task),
             catalog_trace={
                 "query_latency_ms": catalog_snapshot.query_latency_ms,
                 "scanned_count": catalog_snapshot.scanned_count,
@@ -387,14 +394,14 @@ async def prepare_chat_skill(
                     values,
                     missing,
                     request_id,
-                    _selection_snapshot(selection),
+                    _selection_snapshot(selection) | {"origin_task": task},
                 )
             collected_inputs = values
         return await prepare_multi_skill(
             db,
             context,
             selection,
-            task,
+            source_task,
             request_id,
             runtime,
             conversation_id=conversation_id,
@@ -404,7 +411,7 @@ async def prepare_chat_skill(
     entry = resumed.entry if isinstance(resumed, ResumedSkillInput) else selection.selected
     if entry is None:
         return None
-    loaded = await SkillRuntimeLoader(db, context).load(entry, task)
+    loaded = await SkillRuntimeLoader(db, context).load(entry, source_task)
     lookup_id = None
     code_match = re.search(r"\bSO\d+\b", task, re.I)
     if code_match and resumed is None and "order_id" in loaded.version.input_schema.get("required", []):
@@ -423,7 +430,7 @@ async def prepare_chat_skill(
                 collected.missing,
                 collected.clarification or "请补充必填参数。",
                 request_id,
-                _selection_snapshot(selection),
+                _selection_snapshot(selection) | {"origin_task": task},
             )
         if mode != "MANUAL" and routing_plan is not None:
             return None

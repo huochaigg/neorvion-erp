@@ -33,9 +33,10 @@ describe('ChatMessage', () => {
     expect(html).not.toContain('查看运行详情');
   });
 
-  it('有真实 Agent Task 时才提供查看运行详情', () => {
+  it('中断后不叠加旧澄清或运行面板', () => {
     const message: Message = {
       ...interrupted(),
+      intent_status: { pending: true, clarification: '请说明是继续补充之前的参数，还是开始新的查询。' },
       agent_runs: [{
         id: 9,
         graph_type: 'SINGLE_AGENT',
@@ -48,8 +49,9 @@ describe('ChatMessage', () => {
     const html = renderToStaticMarkup(
       <ChatMessage message={message} onRetry={() => undefined} onViewRun={() => undefined} />,
     );
-    expect(html).toContain('查看运行详情');
-    expect(html).toContain('单一 Agent');
+    expect(html).not.toContain('查看运行详情');
+    expect(html).not.toContain('单一 Agent');
+    expect(html).not.toContain('请说明是继续补充之前的参数，还是开始新的查询。');
     expect(html).not.toContain('SINGLE_AGENT');
   });
 

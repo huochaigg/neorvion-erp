@@ -101,6 +101,7 @@ class Message(TimestampMixin, TenantMixin, Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     client_request_id: Mapped[str] = mapped_column(String(64), nullable=False)
     request_id: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
+    retry_of_message_id: Mapped[int | None] = mapped_column(BigInteger)
     protocol_data: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     error_code: Mapped[int | None] = mapped_column()
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

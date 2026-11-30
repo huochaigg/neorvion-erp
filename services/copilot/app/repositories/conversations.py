@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import cast
 
 from sqlalchemy import func, select, update
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -492,7 +490,7 @@ class ConversationRepository:
         return user, assistant
 
     async def begin_retry_assistant(
-        self, conversation_id: int, client_request_id: str, request_id: str
+        self, conversation_id: int, client_request_id: str, request_id: str, retry_of_message_id: int
     ) -> Message:
         assistant = Message(
             tenant_id=self.tenant_id,
@@ -503,6 +501,7 @@ class ConversationRepository:
             status=MessageStatus.RUNNING.value,
             client_request_id=client_request_id,
             request_id=request_id,
+            retry_of_message_id=retry_of_message_id,
         )
         self.session.add(assistant)
         await self.session.flush()
@@ -510,7 +509,7 @@ class ConversationRepository:
 
     async def finish_message(
         self, message_id: int, *, content: str, status: str, protocol_data=None, error_code=None
-    ) -> None:
+    ) -> bool:
         statement = (
             update(Message)
             .where(
@@ -528,7 +527,8 @@ class ConversationRepository:
         )
         if status != MessageStatus.RUNNING.value:
             statement = statement.where(Message.status == MessageStatus.RUNNING.value)
-        await self.session.execute(statement)
+        result = await self.session.execute(statement)
+        return bool(result.rowcount)
 
     async def record_tool_event(
         self, conversation_id: int, message_id: int, event: str, data: dict

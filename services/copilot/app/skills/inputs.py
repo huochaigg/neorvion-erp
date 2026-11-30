@@ -26,6 +26,8 @@ class SkillInputCollector:
     """按 JSON Schema 属性提取确定性参数，并合并已确认值；不会让模型补造必填项。"""
 
     _cancel = re.compile(r"^(?:取消|算了|停止|不用了|cancel)[！!。.\s]*$", re.I)
+    _relative_days = re.compile(r"(?:最近|近|近期)?\s*(\d{1,3})\s*(?:天|日|days?|d)(?![A-Za-z0-9])", re.I)
+    _date_range = re.compile(r"\d{4}-\d{2}-\d{2}(?:\s*(?:到|至|~)\s*\d{4}-\d{2}-\d{2})?")
 
     def collect(
         self,
@@ -66,11 +68,18 @@ class SkillInputCollector:
     def _supplement_only(task: str) -> bool:
         text = task.strip()
         return bool(
-            re.fullmatch(
-                r"(?:最近|近)\s*\d{1,3}\s*天[！!。.\s]*|\d{4}-\d{2}-\d{2}(?:\s*(?:到|至|~)\s*\d{4}-\d{2}-\d{2})?[！!。.\s]*|(?:知识库|KB)\s*(?:ID)?\s*[：:#-]?\s*\d+[！!。.\s]*",
-                text,
-                re.I,
-            )
+            SkillInputCollector.is_date_supplement(text)
+            or re.fullmatch(r"(?:知识库|KB)\s*(?:ID)?\s*[：:#-]?\s*\d+[！!。.\s]*", text, re.I)
+        )
+
+    @classmethod
+    def is_date_supplement(cls, task: str) -> bool:
+        """仅将独立时间参数识别为补参，包含新业务任务的句子须重新判断。"""
+        text = task.strip().rstrip("！!。.").strip()
+        relative = cls._relative_days.fullmatch(text)
+        return bool(
+            (relative is not None and 1 <= int(relative.group(1)) <= 366)
+            or cls._date_range.fullmatch(text)
         )
 
     def _extract(self, name: str, spec: dict[str, Any], task: str, today: date) -> Any:
@@ -82,7 +91,7 @@ class SkillInputCollector:
             dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", task)
             if dates:
                 return dates[0 if lowered == "start_date" else min(1, len(dates) - 1)]
-            relative = re.search(r"(?:最近|近)\s*(\d{1,3})\s*天", task)
+            relative = self._relative_days.search(task)
             if relative and 1 <= int(relative.group(1)) <= 366:
                 end = today
                 start = end - timedelta(days=int(relative.group(1)) - 1)
@@ -116,5 +125,8 @@ class SkillInputCollector:
             description = spec.get("description") if isinstance(spec, dict) else None
             labels.append(str(description or name))
         if set(missing) >= {"start_date", "end_date"}:
+            other_labels = [label for name, label in zip(missing, labels, strict=True) if name not in {"start_date", "end_date"}]
+            if other_labels:
+                return "请补充" + "、".join(other_labels) + "，以及分析时间范围，例如“最近30天”或明确的开始、结束日期。"
             return "请补充分析时间范围，例如“最近30天”或明确的开始、结束日期。"
         return "请补充以下必填参数：" + "；".join(labels) + "。"

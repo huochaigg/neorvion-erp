@@ -10,6 +10,8 @@
 | [0004](0004-generation-stuck-cancel-40980.md) | 待修复 | 生成卡住后发「取消」得到 40980，会话 RUNNING 占死 |
 | [0005](0005-conversation-create-and-title.md) | 方案整理 | 会话创建立即落库致空会话；标题仅默认「新对话」；手动重命名已有，自动标题与创建幂等待做 |
 | [0007](0007-breakpoint-zombie-running-loading.md) | 已修复 | 断点挂起过久后助手消息永久 RUNNING / loading；补偿与 SSE 重订见 [chat-run-lifecycle](../architecture/chat-run-lifecycle.md) |
+| [0008](0008-hardcoded-conversation-routing.md) | 待优化 | 对话选路里的写死短语：`AgentRouter`「无法出库」特例，以及意图 / Skill / 补参上的同类判断 |
+| [0009](0009-task-interruption-and-intent-clarification.md) | 已补充修复（待本地服务复测） | 售后问题误选库存 Skill 并创建错误 Pending；时间补参、任务终态与 SSE 恢复边界（[解决方案](../solutions/0009-task-interruption-and-intent-clarification.md)） |
 | [性能](copilot-chat-performance-investigation.md) | 已修复（待真机确认死循环） | 流式 `# ` 标题使 Markdown 解析死循环；另有 token 全量重渲染与 smooth 滚动 |
 
 ## V15 意图与能力匹配

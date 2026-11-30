@@ -5,11 +5,17 @@ from __future__ import annotations
 import re
 
 from app.intent.query import describe_query
+from app.skills.classification import TaskClassifier
+from app.skills.inputs import SkillInputCollector
 
 
 def assess_skill(task: str, allowed_tools: tuple[str, ...] | list[str], metadata: dict | None = None, allowed_agents: tuple[str, ...] | list[str] = (), input_schema: dict | None = None, *, skill_key: str | None = None) -> tuple[bool, str]:
     """依据固定版本的工具及可选能力元数据，在 InputCollector 前拒绝错误补参。"""
     query = describe_query(task)
+    task_domains = set(TaskClassifier().classify(task).domains)
+    agent_domains = {name.removesuffix("_agent").upper() for name in allowed_agents}
+    if task_domains and agent_domains and task_domains.isdisjoint(agent_domains):
+        return False, "该 Skill 的 Agent 与当前任务领域不匹配"
     tools = set(allowed_tools)
     if allowed_agents and query.entity in {"sales_order", "customer"} and "sales_agent" not in allowed_agents:
         return False, "该 Skill 的 Agent 不支持销售领域"
@@ -17,6 +23,8 @@ def assess_skill(task: str, allowed_tools: tuple[str, ...] | list[str], metadata
     nested = payload.get("metadata")
     capability_metadata = nested if isinstance(nested, dict) else payload
     domains = capability_metadata.get("domains")
+    if isinstance(domains, list) and task_domains and task_domains.isdisjoint({str(item).upper() for item in domains}):
+        return False, "该 Skill 声明的领域与当前任务不匹配"
     if isinstance(domains, list) and query.entity in {"sales_order", "customer"} and "SALES" not in {str(item).upper() for item in domains}:
         return False, "该 Skill 声明的领域不包含销售"
     declared = capability_metadata.get("query_shapes")
@@ -58,6 +66,9 @@ def pending_relation(text: str, *, missing_fields: list[str], skill_key: str) ->
         stripped.isdigit() or re.fullmatch(r"SO\d+", stripped, re.I)
     ):
         return "SUPPLEMENT"
+    if any(field.rsplit(".", 1)[-1] in {"start_date", "end_date"} for field in missing_fields):
+        if SkillInputCollector.is_date_supplement(stripped):
+            return "SUPPLEMENT"
     query = describe_query(stripped)
     if query.shape == "RANK" and query.metric == "total_amount":
         return "NEW_TASK"
@@ -65,6 +76,6 @@ def pending_relation(text: str, *, missing_fields: list[str], skill_key: str) ->
         return "CONTINUE"
     if stripped.startswith(("改成", "改为", "换成")) and not any(word in stripped for word in ("订单", "客户", "销售")):
         return "MODIFY"
-    if re.search(r"查询|查一下|哪个|多少|最高|最低|最大|最小|趋势|对比|排名", stripped):
+    if re.search(r"查询|查一下|查看|分析|统计|盘点|汇总|了解|哪个|多少|最高|最低|最大|最小|趋势|对比|排名", stripped):
         return "NEW_TASK"
     return "AMBIGUOUS"

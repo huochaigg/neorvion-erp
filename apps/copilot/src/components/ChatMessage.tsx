@@ -53,11 +53,12 @@ export const ChatMessage = memo(function ChatMessage({
       message.connection_state === 'CONNECTING' ||
       message.connection_state == null);
   const abnormal = ['FAILED', 'INTERRUPTED', 'TIMED_OUT', 'CANCELLED'].includes(message.status);
+  const interrupted = message.status === 'INTERRUPTED';
   const connectionFailed =
     message.status === 'RUNNING' &&
     (message.connection_state === 'RECONNECT_FAILED' || message.connection_state === 'DISCONNECTED');
   const visibleRuns = (message.agent_runs ?? []).filter(hasVisibleAgentTrace);
-  const showDetails = hasRunnableDetails(message);
+  const showDetails = !interrupted && hasRunnableDetails(message);
   const showReconnect = connectionFailed && (message.can_reconnect || message.status === 'RUNNING') && onReconnect;
   const showRetry = abnormal && retryAllowed && onRetry;
   const showCancel = connectionFailed && message.can_cancel && onCancelRun;
@@ -78,13 +79,13 @@ export const ChatMessage = memo(function ChatMessage({
             ) : null}
             {hint ? <div className="mb-2 text-xs text-[#64748B]">{hint}</div> : null}
             <div id={showDetails ? `copilot-run-detail-${message.id}` : undefined}>
-              <IntentStatusCard status={message.intent_status} onCancel={onCancelIntent} />
-              <SkillRunCard runs={message.skill_runs ?? []} />
-              <AgentExecutionPanel runs={visibleRuns} toolRuns={message.tool_runs} />
-              {message.tool_runs.length ? <ToolRunCard runs={message.tool_runs} /> : null}
+              {!interrupted ? <IntentStatusCard status={message.intent_status} onCancel={onCancelIntent} /> : null}
+              {!interrupted ? <SkillRunCard runs={message.skill_runs ?? []} /> : null}
+              {!interrupted ? <AgentExecutionPanel runs={visibleRuns} toolRuns={message.tool_runs} /> : null}
+              {!interrupted && message.tool_runs.length ? <ToolRunCard runs={message.tool_runs} /> : null}
               {message.analysis_status && message.status === 'RUNNING' ? <div className="mb-2 text-xs text-[#6366F1]">{message.analysis_status}</div> : null}
               {message.content ? <SafeMarkdown text={message.content} /> : null}
-              <EvidenceCard items={message.evidences ?? []} />
+              {!interrupted ? <EvidenceCard items={message.evidences ?? []} /> : null}
             </div>
             {showDots ? (
               <div className="flex items-center gap-1 py-2 text-[#6366F1]">

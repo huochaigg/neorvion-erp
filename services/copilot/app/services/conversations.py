@@ -23,28 +23,30 @@ from app.schemas.conversation import (
     ToolRunOut,
 )
 
-
 _RETRYABLE_STATUSES = {
     MessageStatus.FAILED.value,
     MessageStatus.INTERRUPTED.value,
     MessageStatus.TIMED_OUT.value,
     MessageStatus.CANCELLED.value,
 }
-_WRITE_TOOL_NAMES = {"propose_action", "validate_action_proposal"}
-_RETRY_BLOCKED_TOOL_STATUSES = {"SUCCEEDED", "RUNNING", "UNKNOWN"}
+_RETRY_BLOCKED_TOOL_STATUSES = {"SUCCEEDED", "RUNNING", "UNKNOWN", "CANCELLED", "FAILED"}
+_SAFE_RETRY_READ_TOOLS = {
+    "list_sales_orders", "get_sales_order", "get_sales_summary", "get_sales_trend",
+    "get_top_sales_customers", "get_inventory", "get_product", "search_products",
+    "list_purchase_orders", "get_warehouse", "get_after_sale", "list_knowledge_bases",
+    "search_knowledge", "analyze_inventory_coverage",
+}
 
 
 def _retry_denied_reason(status: str, tool_runs: list) -> str | None:
     if status not in _RETRYABLE_STATUSES:
         return None
-    if any(getattr(run, "status", "") == "SUCCEEDED" for run in tool_runs):
-        return "已有成功的工具结果，禁止盲目重试，以免重复执行业务操作。"
     if any(
-        str(getattr(run, "tool_name", "") or "") in _WRITE_TOOL_NAMES
+        str(getattr(run, "tool_name", "") or "") not in _SAFE_RETRY_READ_TOOLS
         and str(getattr(run, "status", "") or "") in _RETRY_BLOCKED_TOOL_STATUSES
         for run in tool_runs
     ):
-        return "存在结果未知的写操作，请先核对执行状态，不能直接重试。"
+        return "存在可能有副作用的工具执行，请先核对执行状态，不能直接重试。"
     return None
 
 
@@ -192,13 +194,16 @@ class ConversationService:
                         "content": item.content,
                         "status": item.status,
                         "request_id": item.request_id,
+                        "retry_of_message_id": item.retry_of_message_id,
                         "created_at": item.created_at,
                         "updated_at": item.updated_at,
                         "tool_runs": by_message.get(item.id, []),
                         "evidences": evidence_by_message.get(item.id, []),
                         "agent_runs": runs_by_message.get(item.id, []),
                         "skill_runs": skills_by_message.get(item.id, []),
-                        "intent_status": intent_by_message.get(item.id),
+                        "intent_status": intent_by_message.get(item.id)
+                        if item.status in {MessageStatus.RUNNING.value, MessageStatus.COMPLETED.value}
+                        else None,
                         "last_event_seq": max(
                             (int(getattr(run, "event_seq", 0) or 0) for run in orm_runs_by_message.get(item.id, [])),
                             default=0,

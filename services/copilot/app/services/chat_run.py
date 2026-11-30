@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from redis.exceptions import RedisError
@@ -452,7 +452,6 @@ async def _execute(
     from app.api.v1.chat import McpGateway, _active_skill, _prepare_with_intent, _runtime_from_auth
     from app.core.exceptions import AppError
     from app.intent.integration import IntentClarification, apply_resolution_to_runtime
-    from app.models.conversation import MessageStatus
     from app.services.persistent_chat import PersistentChatService
     from app.services.quotas import enforce_runtime_governance, usage_tokens
     from app.skills.pending import PendingSkillPrompt
@@ -487,6 +486,18 @@ async def _execute(
     try:
         workflow = workflow or get_workflow()
         service = PersistentChatService(session, auth.context, workflow)
+        from app.api.v1.chat import _preflight_active
+
+        async def publish_terminal_snapshot() -> None:
+            """预检和终态竞争时，以数据库快照结束当前 SSE，不发送迟到的澄清。"""
+            from app.services.conversations import ConversationService
+
+            snapshot = await ConversationService(session, auth.context).prepare_subscribe(
+                turn.conversation_id, turn.message_id
+            )
+            seq = live.publish(snapshot.event_name(), snapshot.to_event() | {"conversation_id": turn.conversation_id})
+            await append_event_stream(live, seq, snapshot.event_name(), snapshot.to_event())
+
         governance = await enforce_runtime_governance(session, auth.context.tenant_id, "CHAT")
         mcp_gateway = await McpGateway.load(
             session,
@@ -523,6 +534,11 @@ async def _execute(
                     if item.get("role") in {"user", "assistant"} and item.get("content")
                 ],
             )
+            if not await _preflight_active(service, turn, auth.context):
+                await publish_terminal_snapshot()
+                completed = True
+                await _quota("release")
+                return
             if intent_resolution is not None and intent_resolution.public_status:
                 seq = live.publish("intent_resolved", intent_resolution.public_payload() | {
                     "request_id": turn.request_id,
@@ -531,7 +547,12 @@ async def _execute(
                 })
                 await append_event_stream(live, seq, "intent_resolved", intent_resolution.public_payload())
             if isinstance(skill_session, (PendingSkillPrompt, IntentClarification)):
-                await service.complete_without_run(turn, skill_session.answer, runtime)
+                if not await service.complete_without_run(turn, skill_session.answer, runtime):
+                    await _preflight_active(service, turn, auth.context)
+                    await publish_terminal_snapshot()
+                    completed = True
+                    await _quota("release")
+                    return
                 event_name = (
                     "skill_input_required"
                     if isinstance(skill_session, PendingSkillPrompt)
@@ -552,6 +573,11 @@ async def _execute(
                 completed = True
                 await _quota("release")
                 return
+        if not await _preflight_active(service, turn, auth.context):
+            await publish_terminal_snapshot()
+            completed = True
+            await _quota("release")
+            return
         last_beat = 0.0
         async for event in service.events(turn, runtime, cancel_requested, _active_skill(skill_session)):
             name = str(event.get("event") or "message")
@@ -580,6 +606,16 @@ async def _execute(
                 runtime.termination_status = MessageStatus.TIMED_OUT.value
                 runtime.termination_code = 50482
                 raise AppError("任务执行超时", code=50482, status_code=504)
+        if not completed:
+            from app.services.conversations import ConversationService
+
+            snapshot = await ConversationService(session, auth.context).prepare_subscribe(
+                turn.conversation_id, turn.message_id
+            )
+            if snapshot.status != MessageStatus.RUNNING.value:
+                seq = live.publish("done", snapshot.to_event() | {"conversation_id": turn.conversation_id})
+                await append_event_stream(live, seq, "done", snapshot.to_event())
+                completed = True
     except AppError as exc:
         if not completed:
             try:

@@ -130,15 +130,30 @@ class PersistentChatService:
                 code=40983,
                 status_code=409,
             )
-        user = await self.repo.previous_user_message(conversation_id, failed.id)
+        source = failed
+        seen = {failed.id}
+        while source.retry_of_message_id is not None:
+            parent_id = source.retry_of_message_id
+            if parent_id in seen:
+                raise AppError("重新执行关联存在循环", code=40984, status_code=409)
+            seen.add(parent_id)
+            parent = await self.repo.get_owned_message(conversation_id, parent_id)
+            if parent is None or parent.role != "assistant":
+                raise AppError("原任务关联已失效", code=40984, status_code=409)
+            source = parent
+        user = await self.repo.previous_user_message(conversation_id, source.id)
         if user is None:
             raise AppError("找不到对应的用户消息", code=40481, status_code=404)
-        question = (content or user.content or "").strip() or user.content
-        history = self._build_history(await self.repo.messages(conversation_id))
+        question = user.content
+        if content.strip() != question.strip():
+            raise AppError("重新发送必须使用原始用户消息", code=40984, status_code=409)
+        history = self._build_history([
+            row for row in await self.repo.messages(conversation_id) if row.id < source.id
+        ])
         if not history or history[-1].get("role") != "user" or history[-1].get("content") != question:
             history.append({"role": "user", "content": question})
         assistant = await self.repo.begin_retry_assistant(
-            conversation_id, client_request_id, request_id
+            conversation_id, client_request_id, request_id, retry_of_message_id
         )
         return history, assistant
 
@@ -149,7 +164,7 @@ class PersistentChatService:
         )
         await self.session.commit()
 
-    async def complete_without_run(self, turn: PersistentTurn, answer: str, runtime: AgentRuntime | None = None) -> None:
+    async def complete_without_run(self, turn: PersistentTurn, answer: str, runtime: AgentRuntime | None = None) -> bool:
         """参数澄清/取消不调用模型，也不建立虚假的 AgentRun 或 RUNNING SkillRun。"""
         if runtime is not None:
             for event in runtime.preflight_events:
@@ -158,12 +173,21 @@ class PersistentChatService:
                     await self.repo.record_tool_event(turn.conversation_id, turn.message_id, name, data)
                 elif name == "evidence":
                     await self.repo.record_evidence(turn.conversation_id, turn.message_id, data)
-        await self.repo.finish_message(
+        written = await self.repo.finish_message(
             turn.message_id,
             content=answer,
             status=MessageStatus.COMPLETED.value,
         )
         await self.session.commit()
+        return written
+
+    async def still_running(self, turn: PersistentTurn) -> bool:
+        """异步意图/Skill 预检结束后读取数据库权威终态。"""
+        message = await self.repo.get_owned_message(turn.conversation_id, turn.message_id)
+        if message is None:
+            return False
+        await self.session.refresh(message)
+        return message.status == MessageStatus.RUNNING.value
 
     @staticmethod
     def _build_history(rows) -> list[ModelMessage]:
@@ -174,7 +198,7 @@ class PersistentChatService:
             if row.status != MessageStatus.COMPLETED.value:
                 continue
             if row.role == "user":
-                if pending:
+                if len(pending) > 1:
                     turns.append(pending)
                 pending = [{"role": "user", "content": row.content}]
             elif pending:
@@ -183,7 +207,7 @@ class PersistentChatService:
                     pending.extend(cast(list[ModelMessage], protocol))
                 else:
                     pending.append({"role": "assistant", "content": row.content})
-        if pending:
+        if len(pending) > 1:
             turns.append(pending)
         selected: list[list[ModelMessage]] = []
         used = 0
@@ -326,6 +350,17 @@ class PersistentChatService:
             return
         enriched = data | self._ids(turn)
         if name == "done":
+            if not await self.still_running(turn):
+                return
+            written = await self.repo.finish_message(
+                turn.message_id,
+                content=str(data.get("answer") or ""),
+                status=MessageStatus.COMPLETED.value,
+                protocol_data=runtime.protocol_messages,
+            )
+            if not written:
+                await self.session.rollback()
+                return
             if skill_session is not None:
                 await skill_session.complete(
                     str(data.get("answer") or ""),
@@ -334,31 +369,6 @@ class PersistentChatService:
                     commit=False,
                 )
                 enriched |= skill_session.public_data
-                yield {
-                    "event": "skill_plan_done"
-                    if isinstance(skill_session, MultiSkillChatSession)
-                    else "skill_done",
-                    "data": skill_session.public_data
-                    | self._ids(turn)
-                    | {
-                        "status": (
-                            skill_session.plan.status
-                            if isinstance(skill_session, MultiSkillChatSession)
-                            else "SUCCEEDED"
-                        )
-                    },
-                }
-                yield {
-                    "event": "message",
-                    "data": self._ids(turn) | {"delta": str(data.get("answer") or "")},
-                }
-            await self.repo.finish_message(
-                turn.message_id,
-                content=str(data.get("answer") or ""),
-                status=MessageStatus.COMPLETED.value,
-                protocol_data=runtime.protocol_messages,
-            )
-            await self.session.commit()
             raw_usage = data.get("usage")
             await self.repo.finish_agent_run(
                 agent_run_id,
@@ -366,6 +376,14 @@ class PersistentChatService:
                 usage=raw_usage if isinstance(raw_usage, dict) else None,
             )
             await self.session.commit()
+            if skill_session is not None:
+                yield {
+                    "event": "skill_plan_done" if isinstance(skill_session, MultiSkillChatSession) else "skill_done",
+                    "data": skill_session.public_data | self._ids(turn) | {
+                        "status": skill_session.plan.status if isinstance(skill_session, MultiSkillChatSession) else "SUCCEEDED",
+                    },
+                }
+                yield {"event": "message", "data": self._ids(turn) | {"delta": str(data.get("answer") or "")}}
         yield {"event": name, "data": enriched}
 
     @staticmethod

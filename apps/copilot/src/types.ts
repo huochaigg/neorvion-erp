@@ -23,6 +23,7 @@ export interface Message {
   content: string
   status: string
   request_id: string
+  retry_of_message_id?: number | null
   created_at: string
   updated_at: string
   tool_runs: ToolRun[]

@@ -97,6 +97,13 @@ class IntentContextStore:
         await self.session.commit()
         return True
 
+    async def discard_interrupted_request(self, conversation_id: int, request_id: str) -> None:
+        """执行在预检期间进入终态时，撤销该执行留下的意图补参入口。"""
+        row = await self.load(conversation_id)
+        if row is not None and row.last_request_id == request_id[:64] and row.status == "COLLECTING":
+            row.status = "CANCELLED"
+            await self.session.commit()
+
     def pending_payload(self, row: IntentContext | None) -> dict[str, Any]:
         if row is None or row.status != "COLLECTING":
             return {}

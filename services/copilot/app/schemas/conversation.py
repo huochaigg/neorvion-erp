@@ -114,6 +114,7 @@ class MessageOut(BaseModel):
     content: str
     status: str = Field(description="本轮生成状态")
     request_id: str = Field(description="服务端生成的稳定运行 ID")
+    retry_of_message_id: int | None = Field(default=None, description="重新执行关联的原助手消息 ID")
     created_at: datetime
     updated_at: datetime
     tool_runs: list[ToolRunOut] = Field(default_factory=list)

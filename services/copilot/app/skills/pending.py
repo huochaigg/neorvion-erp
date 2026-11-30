@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AppError
 from app.core.tenant import TenantContext
+from app.models.conversation import Message, MessageStatus
 from app.models.ecosystem import PendingSkillInvocation, Skill, SkillVersion
 from app.services.skill_execution import SkillExecutionService
 from app.skills.applicability import assess_skill, pending_relation
@@ -56,7 +57,52 @@ class PendingSkillService:
             PendingSkillInvocation.conversation_id == conversation_id,
             PendingSkillInvocation.status == "COLLECTING_INPUT",
         ))
-        return bool(row and row.last_client_request_id != request_id[:64] and "order_id" in row.missing_fields and row.expires_at > datetime.now(UTC))
+        return bool(row and row.last_client_request_id != request_id[:64] and "order_id" in row.missing_fields
+                    and row.expires_at > datetime.now(UTC) and await self._has_completed_prompt(row))
+
+    async def _has_completed_prompt(self, row: PendingSkillInvocation) -> bool:
+        """只接受本会话已完成的补参提示，拒绝中断执行遗留的 Pending。"""
+        prompt = await self.session.scalar(select(Message.id).where(
+            Message.tenant_id == self.context.tenant_id,
+            Message.user_id == self.context.user_id,
+            Message.conversation_id == row.conversation_id,
+            Message.request_id == row.last_client_request_id,
+            Message.role == "assistant",
+            Message.status == MessageStatus.COMPLETED.value,
+        ))
+        return prompt is not None
+
+    async def _origin_task(self, row: PendingSkillInvocation) -> str:
+        """补参只描述槽位；适用性复核仍使用原始业务任务。"""
+        snapshot_task = (row.selection_snapshot or {}).get("origin_task")
+        if isinstance(snapshot_task, str) and snapshot_task.strip():
+            return snapshot_task
+        collected_query = row.collected_input.get("query")
+        if isinstance(collected_query, str) and collected_query.strip():
+            return collected_query
+        if not getattr(row, "conversation_id", None):
+            return ""
+        user_text = await self.session.scalar(select(Message.content).where(
+            Message.tenant_id == self.context.tenant_id,
+            Message.user_id == self.context.user_id,
+            Message.conversation_id == row.conversation_id,
+            Message.request_id == row.last_client_request_id,
+            Message.role == "user",
+        ))
+        return user_text if isinstance(user_text, str) and user_text.strip() else ""
+
+    async def cancel_request(self, conversation_id: int, request_id: str) -> None:
+        """预检期间任务被终止时，撤销本次请求产生的补参状态。"""
+        row = await self.session.scalar(select(PendingSkillInvocation).where(
+            PendingSkillInvocation.tenant_id == self.context.tenant_id,
+            PendingSkillInvocation.user_id == self.context.user_id,
+            PendingSkillInvocation.conversation_id == conversation_id,
+            PendingSkillInvocation.status == "COLLECTING_INPUT",
+            PendingSkillInvocation.last_client_request_id == request_id[:64],
+        ).with_for_update())
+        if row is not None:
+            row.status = "CANCELLED"
+            await self.session.commit()
 
     async def cancel_active(self, conversation_id: int, request_id: str) -> bool:
         """NONE/MANUAL 新任务可显式终止旧参数收集，避免把无关消息套入旧 Skill。"""
@@ -92,11 +138,18 @@ class PendingSkillService:
         )
         if row is None:
             return None
+        if not await self._has_completed_prompt(row):
+            row.status = "CANCELLED"
+            await self.session.commit()
+            return None
         if row.last_client_request_id == request_id[:64]:
             return PendingSkillPrompt(row.clarification, self._public(row, "pending") | {"relation": "DUPLICATE"})
         key = next(iter(row.selection_snapshot.get("selected_skill_keys", [])), "")
         relation = pending_relation(task, missing_fields=list(row.missing_fields), skill_key=key)
-        logger.info("pending_relation request_id=%s pending_id=%s relation=%s skill=%s version_id=%s", request_id, row.id, relation, key, row.skill_version_id)
+        logger.info(
+            "pending_relation request_id=%s pending_id=%s relation=%s missing_fields=%s skill=%s version_id=%s",
+            request_id, row.id, relation, row.missing_fields, key, row.skill_version_id,
+        )
         if row.expires_at <= datetime.now(UTC):
             row.status = "EXPIRED"
             row.last_client_request_id = request_id[:64]
@@ -146,9 +199,12 @@ class PendingSkillService:
             row.status = "CANCELLED"
             await self.session.commit()
             raise AppError("权限已变化，待补全 Skill 已取消", code=40385, status_code=403)
+        assessment_task = (await self._origin_task(row)) if relation == "SUPPLEMENT" else task
+        if relation == "SUPPLEMENT" and assessment_task:
+            row.selection_snapshot = row.selection_snapshot | {"origin_task": assessment_task}
         applicable, reason = assess_skill(
-            task, version.allowed_tools, version.source_metadata, version.allowed_agents,
-            version.input_schema, skill_key=skill.skill_key if relation != "SUPPLEMENT" else None,
+            assessment_task or task, version.allowed_tools, version.source_metadata, version.allowed_agents,
+            version.input_schema, skill_key=skill.skill_key if relation != "SUPPLEMENT" or assessment_task else None,
         )
         if not applicable:
             # Pending 的固定版本也必须先通过适用性检查，不能绕过新候选的门禁直接补参。
@@ -257,8 +313,11 @@ class PendingSkillService:
                 row.status = "CANCELLED"
                 await self.session.commit()
                 raise AppError("权限已变化，待补全 Skill Plan 已取消", code=40385, status_code=403)
+            assessment_task = (await self._origin_task(row)) if self.collector.is_date_supplement(task) else task
+            if assessment_task != task and assessment_task:
+                row.selection_snapshot = row.selection_snapshot | {"origin_task": assessment_task}
             applicable, reason = assess_skill(
-                task, version.allowed_tools, version.source_metadata, version.allowed_agents,
+                assessment_task or task, version.allowed_tools, version.source_metadata, version.allowed_agents,
                 version.input_schema,
             )
             if not applicable:

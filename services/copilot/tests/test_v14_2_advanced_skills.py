@@ -133,6 +133,12 @@ def test_input_collector_preserves_confirmed_fields_and_supports_correction() ->
     assert second.ready
     assert second.values["sku_code"] == "SKU-001"
     assert second.values["start_date"] == "2026-10-21"
+    mixed = collector.collect("近期 30days", schema | {"properties": schema["properties"] | {"query": {"type": "string"}}},
+                              first.values | {"query": "分析近期售后情况"}, today=date(2026, 11, 19))
+    assert mixed.ready
+    assert mixed.values["start_date"] == "2026-10-21"
+    assert mixed.values["end_date"] == "2026-11-19"
+    assert mixed.values["query"] == "分析近期售后情况"
     corrected = collector.collect("改成 SKU-002 最近7天", schema, second.values, today=date(2026, 11, 19))
     assert corrected.values["sku_code"] == "SKU-002"
     assert corrected.values["start_date"] == "2026-11-13"

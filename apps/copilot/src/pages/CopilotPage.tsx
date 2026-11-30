@@ -13,6 +13,7 @@ import { ChatMessage } from '@/components/ChatMessage';
 import { ProposalCard } from '@/components/ProposalCard';
 import {
   composeVisibleMessages,
+  originalUserForRetry,
   pendingUserMessage,
   seedConversationWithUser,
   turnHasTerminalAssistant,
@@ -28,6 +29,7 @@ import {
   reconnectBudgetKey,
   rememberEventSeq,
   resetReconnectBudget,
+  acceptsRunEvent,
   SSE_MAX_RECONNECT_ATTEMPTS,
   type ConnectionState,
 } from '@/lib/runConnection';
@@ -63,6 +65,7 @@ export function CopilotPage() {
   const [skillMode, setSkillMode] = useState<'AUTO' | 'MANUAL' | 'NONE'>('NONE');
   const [skillKey, setSkillKey] = useState<string>();
   const [pendingUser, setPendingUser] = useState<Message | null>(null);
+  const [retryTarget, setRetryTarget] = useState<number | null>(null);
   const [pendingFromIndex, setPendingFromIndex] = useState(0);
   const [pendingConversationId, setPendingConversationId] = useState<number | null>(null);
   const [connection, setConnection] = useState<ConnectionState>('DISCONNECTED');
@@ -226,8 +229,8 @@ export function CopilotPage() {
       pendingFromIndex,
       showLiveAssistant:
         (pendingForThisChat != null &&
-          (running || !turnHasTerminalAssistant(messages, pendingFromIndex))) ||
-        runningAssistant != null,
+          !turnHasTerminalAssistant(messages, pendingFromIndex)) ||
+        runningAssistant != null || (running && retryTarget != null),
       draft,
       tools,
       evidences,
@@ -249,6 +252,7 @@ export function CopilotPage() {
     pendingForThisChat,
     pendingFromIndex,
     running,
+    retryTarget,
     tools,
     skillRuns,
     intentStatus,
@@ -284,6 +288,8 @@ export function CopilotPage() {
     }
     const seq = item.data.sequence ?? item.data.event_id;
     if (!rememberEventSeq(seenSeqRef.current, seq)) return;
+    // 数据库终态是权威结果；同一 Run 的迟到帧或历史 replay 不得重建草稿和补参卡片。
+    if (!acceptsRunEvent(terminalRef.current)) return;
     const data = item.data;
     const messageId = Number(data.message_id ?? 0);
     if (messageId > 0) liveMessageIdRef.current = messageId;
@@ -293,8 +299,12 @@ export function CopilotPage() {
       setConnection('CONNECTED');
     }
     if (isTerminalSseEvent(item.event)) {
-      const eventStatus = String(data.status ?? '');
-      terminalRef.current = eventStatus ? isTerminalMessageStatus(eventStatus) : true;
+      const eventStatus = String(data.status ?? (item.event === 'done' ? 'COMPLETED' : 'FAILED'));
+      terminalRef.current = isTerminalMessageStatus(eventStatus);
+      if (terminalRef.current && eventStatus !== 'COMPLETED') {
+        setIntentStatus(null);
+        setAnalysisStatus('');
+      }
       const targetId = messageId > 0 ? messageId : liveMessageIdRef.current;
       if (terminalRef.current && selectedRef.current != null && targetId != null && targetId > 0) {
         const key = ['tenant', tenantId, 'copilot-conversation', selectedRef.current] as const;
@@ -304,13 +314,14 @@ export function CopilotPage() {
             ...old,
             messages: old.messages.map((row) =>
               row.id === targetId
-                ? {
+                ? isTerminalMessageStatus(row.status) ? row : {
                     ...row,
                     status: eventStatus || row.status,
                     content: String(data.answer ?? row.content),
-                    can_retry: Boolean(data.can_retry),
-                    can_reconnect: Boolean(data.can_reconnect),
-                    can_cancel: Boolean(data.can_cancel),
+                    can_retry: data.can_retry == null ? row.can_retry : Boolean(data.can_retry),
+                    can_reconnect: data.can_reconnect == null ? row.can_reconnect : Boolean(data.can_reconnect),
+                    can_cancel: data.can_cancel == null ? row.can_cancel : Boolean(data.can_cancel),
+                    intent_status: eventStatus && eventStatus !== 'COMPLETED' ? null : row.intent_status,
                     interrupt_reason: data.reason != null ? String(data.reason) : row.interrupt_reason,
                     live: false,
                   }
@@ -484,7 +495,7 @@ export function CopilotPage() {
 
   const send = async (retryText?: string, retryOfMessageId?: number) => {
     const text = (retryText ?? input).trim();
-    if (!text || running) return;
+    if (!text || running || sendInFlightRef.current) return;
     const guard = requestId();
     const retrying = retryOfMessageId != null && retryOfMessageId > 0;
     const user = pendingUserMessage(text, guard);
@@ -516,6 +527,7 @@ export function CopilotPage() {
     setIntentStatus(null);
     setError('');
     setPendingUser(retrying ? null : user);
+    setRetryTarget(retrying ? retryOfMessageId! : null);
     setPendingFromIndex(fromIndex);
     setPendingConversationId(selected);
     setRunning(true);
@@ -569,6 +581,7 @@ export function CopilotPage() {
       sendInFlightRef.current = false;
       if (runRef.current === guard) {
         setRunning(false);
+        setRetryTarget(null);
         setController(null);
         if (!terminalRef.current) setConnection('DISCONNECTED');
         if (conversationId != null) {
@@ -617,7 +630,7 @@ export function CopilotPage() {
                 onRetry={
                   canRetryMessage(message)
                     ? () => {
-                        const prior = visible[index - 1];
+                         const prior = originalUserForRetry(visible, message);
                         if (prior?.role === 'user') void send(prior.content, message.id);
                       }
                     : undefined
