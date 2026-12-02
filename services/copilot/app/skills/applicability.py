@@ -48,6 +48,8 @@ def assess_skill(task: str, allowed_tools: tuple[str, ...] | list[str], metadata
         return False, "该 Skill 不具备趋势查询能力"
     if query.entity == "sales_order" and query.shape == "LIST" and "list_sales_orders" not in tools and not (_review_task(task) and "get_sales_order" in tools):
         return False, "该 Skill 仅能审查指定订单，不能执行列表查询"
+    if query.entity == "after_sale" and "list_after_sales" not in tools and not (query.shape == "DETAIL" and "get_after_sale" in tools):
+        return False, "该 Skill 缺少售后集合查询能力，不能要求用户为其他业务 Skill 补参"
     return True, "Skill 工具覆盖当前查询形态；执行时仍需 IAM 和 ToolPolicy 校验"
 
 
@@ -69,6 +71,8 @@ def pending_relation(text: str, *, missing_fields: list[str], skill_key: str) ->
     if any(field.rsplit(".", 1)[-1] in {"start_date", "end_date"} for field in missing_fields):
         if SkillInputCollector.is_date_supplement(stripped):
             return "SUPPLEMENT"
+        if re.search(r"\d{1,4}.*(?:天|days?|d)(?![A-Za-z0-9])|\d{4}-\d{2}-\d{2}", stripped, re.I) and not re.search(r"分析|查询|统计|售后|订单|库存|采购", stripped):
+            return "SUPPLEMENT"  # 交由收集器指出无效时间，而非产生无根据的任务关系澄清
     query = describe_query(stripped)
     if query.shape == "RANK" and query.metric == "total_amount":
         return "NEW_TASK"

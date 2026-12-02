@@ -52,6 +52,9 @@ class FakeSession:
     async def commit(self):
         self.commits += 1
 
+    async def refresh(self, _message):
+        pass
+
 
 class FakeRepo:
     def __init__(self):
@@ -60,6 +63,9 @@ class FakeRepo:
 
     async def begin_agent_run(self, conversation_id, message_id, request_id):
         return SimpleNamespace(id=91)
+
+    async def get_owned_message(self, conversation_id, message_id):
+        return SimpleNamespace(status="RUNNING")
 
     async def record_agent_event(self, run_id, event, data):
         self.events.append((event, data))
@@ -75,6 +81,7 @@ class FakeRepo:
 
     async def finish_message(self, message_id, **values):
         self.finished.append(values)
+        return True
 
 
 class FakeWorkflow:

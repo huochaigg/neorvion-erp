@@ -35,7 +35,7 @@ def describe_query(text: str) -> QueryShape:
     if len(parts) > 1 and re.search(r"(?:查询|查|哪个|排名|金额|趋势)", parts[-1]):
         text = parts[-1]
     negative = bool(re.search(r"(?:不想|不要|别|无需|取消刚才).{0,12}(?:查|查询|排名)", text))
-    entity = "sales_order" if "订单" in text or re.search(r"\bSO\d+\b", text, re.I) else "customer" if "客户" in text else None
+    entity = "after_sale" if "售后" in text else "sales_order" if "订单" in text or re.search(r"\bSO\d+\b", text, re.I) else "customer" if "客户" in text else None
     metric = "total_amount" if re.search(r"金额|销售额|采购金额|最贵|最便宜", text) else "order_count" if "数量" in text or "多少笔" in text else None
     currency = re.search(r"\b(CNY|USD|EUR|JPY|GBP)\b", text, re.I)
     currency_code = currency.group(1).upper() if currency else "USD" if "美元" in text else "CNY" if "人民币" in text else None

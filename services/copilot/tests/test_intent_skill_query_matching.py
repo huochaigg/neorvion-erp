@@ -260,7 +260,7 @@ async def test_restored_pending_checks_pinned_skill_before_collecting_input(monk
     from app.skills.pending import PendingSkillService
 
     row = SimpleNamespace(
-        id=41, skill_id=3, skill_version_id=19, missing_fields=["order_id"], selection_snapshot={"selected_skill_keys": ["sales-order-review"]},
+        id=41, conversation_id=12, skill_id=3, skill_version_id=19, missing_fields=["order_id"], selection_snapshot={"selected_skill_keys": ["sales-order-review"]},
         last_client_request_id="previous", expires_at=datetime.now(UTC) + timedelta(minutes=10),
         plan_snapshot={}, status="COLLECTING_INPUT", collected_input={}, clarification="请补充销售订单主键",
     )
@@ -299,8 +299,8 @@ async def test_pending_real_supplement_and_cancel_paths(reply, expected_status):
     from app.skills.pending import PendingSkillPrompt, PendingSkillService, ResumedSkillInput
 
     row = SimpleNamespace(
-        id=41, skill_id=3, skill_version_id=19, missing_fields=["order_id"],
-        selection_snapshot={"selected_skill_keys": ["sales-order-review"]},
+        id=41, conversation_id=12, skill_id=3, skill_version_id=19, missing_fields=["order_id"],
+        selection_snapshot={"selected_skill_keys": ["sales-order-review"], "origin_task": "帮我审查一笔销售订单"},
         last_client_request_id="previous", expires_at=datetime.now(UTC) + timedelta(minutes=10),
         plan_snapshot={}, status="COLLECTING_INPUT", collected_input={}, clarification="请补充订单主键",
     )
@@ -344,7 +344,7 @@ async def test_expired_pending_does_not_end_a_complete_new_request(message, bloc
     from app.skills.pending import PendingSkillPrompt, PendingSkillService
 
     row = SimpleNamespace(
-        id=41, skill_version_id=19, status="COLLECTING_INPUT", missing_fields=["order_id"],
+        id=41, conversation_id=12, skill_version_id=19, status="COLLECTING_INPUT", missing_fields=["order_id"],
         selection_snapshot={"selected_skill_keys": ["sales-order-review"]},
         last_client_request_id="old-request", clarification="请补充订单主键",
         expires_at=datetime.now(UTC) - timedelta(minutes=1),
@@ -455,9 +455,14 @@ def test_existing_pending_auto_chat_entry_switches_to_rank(
     from app.main import app
     from app.services.persistent_chat import PersistentTurn
 
+    async def active(*_args):
+        return True  # 此测试用假的持久层；终态核验由独立生命周期测试覆盖
+
+    monkeypatch.setattr("app.api.v1.chat._preflight_active", active)
+
     question = "查询 ERP 数据 销售订单 哪个订单金额最大"
     row = SimpleNamespace(
-        id=41, skill_id=3, skill_version_id=19, status="COLLECTING_INPUT",
+        id=41, conversation_id=12, skill_id=3, skill_version_id=19, status="COLLECTING_INPUT",
         missing_fields=["order_id"], collected_input={},
         selection_snapshot={"selected_skill_keys": ["sales-order-review"]}, plan_snapshot={},
         last_client_request_id="old-request", clarification="请补充销售订单主键",
@@ -466,6 +471,8 @@ def test_existing_pending_auto_chat_entry_switches_to_rank(
 
     class Session:
         async def scalar(self, _statement):
+            if "copilot_intent_contexts" in str(_statement):
+                return None
             return row if pending_status != "NONE" and row.status == "COLLECTING_INPUT" else None
 
         async def commit(self):
@@ -480,7 +487,7 @@ def test_existing_pending_auto_chat_entry_switches_to_rank(
     async def db_override():
         yield Session()
 
-    async def prepare(self, conversation_id, content, client_request_id, request_id):
+    async def prepare(self, conversation_id, content, client_request_id, request_id, retry_of_message_id=None):
         return PersistentTurn(conversation_id, 90, request_id, [{"role": "user", "content": content}])
 
     async def events(self, turn, runtime, disconnected, skill_session=None):
@@ -554,6 +561,11 @@ def test_actual_review_request_still_collects_order_id_at_chat_entry(
     from app.services.persistent_chat import PersistentTurn
     from app.skills.pending import PendingSkillPrompt
 
+    async def active(*_args):
+        return True
+
+    monkeypatch.setattr("app.api.v1.chat._preflight_active", active)
+
     question = "帮我按照订单审查流程审查一笔销售订单"
     entry = SkillCatalogEntry(3, 19, "sales-order-review", "销售订单审查", "订单审查", 2, {})
 
@@ -573,11 +585,12 @@ def test_actual_review_request_still_collects_order_id_at_chat_entry(
     async def db_override():
         yield EmptySession()
 
-    async def prepare(self, conversation_id, content, client_request_id, request_id):
+    async def prepare(self, conversation_id, content, client_request_id, request_id, retry_of_message_id=None):
         return PersistentTurn(conversation_id, 90, request_id, [{"role": "user", "content": content}])
 
     async def complete_without_run(self, turn, answer, runtime=None):
         assert "销售订单主键" in answer
+        return True
 
     async def events(self, *args, **kwargs):
         raise AssertionError("缺少真实业务参数时不应运行 Agent Graph")

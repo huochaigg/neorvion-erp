@@ -60,6 +60,8 @@ class AgentRuntime:
     preflight_events: list[dict] = field(default_factory=list)
     termination_status: str | None = None
     termination_code: int | None = None
+    effective_task: str | None = None
+    business_goal_unfulfilled: bool = False
 
 
 class CopilotWorkflow:
@@ -215,6 +217,10 @@ class CopilotWorkflow:
             text, evidence, question, runtime.context.intent_resolution,
             runtime.context.tools.tool_events if runtime.context.tools else (),
         )
+        guarded = self._guard_after_sale_analysis(text, evidence, question)
+        if guarded != text:
+            runtime.context.business_goal_unfulfilled = True
+        text = guarded
         runtime.stream_writer(
             {"event": "done", "data": {"answer": text, "usage": usage, "evidence": evidence}}
         )
@@ -226,6 +232,29 @@ class CopilotWorkflow:
             "usage": usage,
             "pending_tool_calls": [],
         }
+
+    @staticmethod
+    def _guard_after_sale_analysis(text: str, evidence: list[dict], question: str) -> str:
+        """分析售后 ERP 数据必须有完整页证据；运行正常结束不代表业务分析已完成。"""
+        if describe_query(question).entity != "after_sale" or not any(
+            word in question for word in ("分析", "统计", "汇总", "情况", "趋势", "盘点")
+        ):
+            return text
+        pages = [item for item in evidence if item.get("resource_type") == "list_after_sales"]
+        if not pages:
+            return "本次未取得售后列表的 ERP 数据，无法完成售后分析。请检查工具权限或稍后重试。"
+        metadata = [item.get("metadata") or {} for item in pages]
+        total = metadata[0].get("total")
+        covered = sum(int(item.get("returned") or 0) for item in metadata)
+        numbers = {item.get("page") for item in metadata}
+        if (not isinstance(total, int) or len(numbers) != len(pages)
+                or numbers != set(range(1, len(numbers) + 1)) or covered < total
+                or any(item.get("truncated") or item.get("total") != total for item in metadata)):
+            refs = " ".join(f"[{item['citation_id']}]" for item in pages if item.get("citation_id"))
+            return f"当前只取得售后列表的部分页面（已返回 {covered} 条，ERP 共 {total if isinstance(total, int) else '未知'} 条）{refs}。请继续分页查询后再做全量分析。"
+        if any(f"[{item.get('citation_id')}]" not in text for item in pages):
+            return "已取得售后列表数据，但回答未完整标注各页的可核验证据，请补全引用后再给出分析。"
+        return text
 
     @staticmethod
     def _validate_citations(text: str, evidence: list[dict]) -> str:

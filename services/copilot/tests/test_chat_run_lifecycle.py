@@ -243,7 +243,7 @@ def test_complete_new_question_does_not_resume_pending_parameters() -> None:
     assert pending_relation("近期 30days", missing_fields=list(inventory_prompt.missing), skill_key="inventory-analysis") == "SUPPLEMENT"
     assert pending_relation("最近30天", missing_fields=["after-sale-analysis.start_date"], skill_key="after-sale-analysis") == "SUPPLEMENT"
     assert pending_relation("分析库存最近30天", missing_fields=["start_date"], skill_key="after-sale-analysis") == "NEW_TASK"
-    assert pending_relation("近期 367days", missing_fields=["start_date"], skill_key="after-sale-analysis") == "AMBIGUOUS"
+    assert pending_relation("近期 367days", missing_fields=["start_date"], skill_key="after-sale-analysis") == "SUPPLEMENT"
 
 
 def test_after_sale_request_rejects_recalled_inventory_skill(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -311,7 +311,7 @@ def test_time_reply_resumes_pinned_skill_with_original_query() -> None:
     )
     skill = SimpleNamespace(id=4, skill_key="after-sale-analysis", name="售后分析", description="售后情况")
     version = SimpleNamespace(
-        id=9, version=1, allowed_tools=["get_after_sale"], allowed_agents=[],
+        id=9, version=1, allowed_tools=["list_after_sales"], allowed_agents=[],
         source_metadata={}, required_permissions=[], input_schema=schema,
     )
 

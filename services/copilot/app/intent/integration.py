@@ -60,7 +60,7 @@ async def resolve_chat_intent(
         conversation_id=conversation_id,
         current_text=text,
         recent_messages=recent_messages,
-        stored_entities=list(row.entities) if row is not None else None,
+        stored_entities=list(row.entities) if row is not None and row.status == "COLLECTING" else None,
         pending=store.pending_payload(row) if store is not None else {},
         pending_skill_key=pending_skill_key,
         has_open_proposal=has_open_proposal,

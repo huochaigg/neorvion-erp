@@ -11,7 +11,7 @@ from app.intent.schemas import ContextEntity, ContextSource, ConversationContext
 
 _SKU = re.compile(r"\bsku[-_]?[a-z0-9]+\b", re.I)
 _ORDER = re.compile(r"\b(?:so|order)[-_]?[a-z0-9]+\b", re.I)
-_ANAPHORA = re.compile(r"(这个|那个|它|刚才|上面|上次|他们|那个商品|按刚才)")
+_ANAPHORA = re.compile(r"(这个|那个|它|刚才|上面|上次|他们|那个商品|按刚才|继续)")
 _DO_IT = re.compile(r"(按刚才说的办|就这么办|直接执行|那就按)")
 _SHORT = re.compile(r"^(分析一下|再看看|继续|好的|嗯)[！!。.?？\s]*$")
 
@@ -48,8 +48,14 @@ class ContextResolver:
             for item in history
             if item.get("role") == "assistant"
         )
-        entities = self._merge_entities(current_text, user_texts, assistant_texts, stored_entities)
         anaphora = bool(_ANAPHORA.search(current_text) or _SHORT.fullmatch(current_text.strip()))
+        # 旧轮次只用于明确指代的解析；新任务不能把历史实体提升成当前有效参数。
+        entities = self._merge_entities(
+            current_text,
+            user_texts if anaphora else (),
+            assistant_texts if anaphora else (),
+            stored_entities if anaphora else None,
+        )
         pending = pending or {}
         refs = tuple(
             f"{item.source}:{item.name}"

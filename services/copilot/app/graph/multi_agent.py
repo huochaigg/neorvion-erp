@@ -249,14 +249,14 @@ class MultiAgentWorkflow:
             "agent_end",
             agent_name,
             task_id,
-            status="SUCCEEDED",
+            status="DEGRADED" if runtime.context.business_goal_unfulfilled else "SUCCEEDED",
             duration_ms=round((time.monotonic() - started) * 1000),
             model_calls=runtime.context.model_calls - initial_model_calls,
             tool_calls=runtime.context.tools.calls if runtime.context.tools else 0,
             evidence_count=len(runtime.context.tools.evidences) if runtime.context.tools else 0,
             usage=usage,
         )
-        runtime.stream_writer({"event": "done", "data": {"answer": answer, "usage": usage}})
+        runtime.stream_writer({"event": "done", "data": {"answer": answer, "usage": usage, "degraded": runtime.context.business_goal_unfulfilled}})
         return {"answer": answer, "usage": usage}
 
     async def _specialist(
@@ -493,6 +493,10 @@ class MultiAgentWorkflow:
                 answer, evidences, str(state.get("query") or ""), runtime.context.intent_resolution,
                 runtime.context.tools.tool_events if runtime.context.tools else (),
             )
+            guarded = CopilotWorkflow._guard_after_sale_analysis(answer, evidences, str(state.get("query") or ""))
+            if guarded != answer:
+                runtime.context.business_goal_unfulfilled = True
+            answer = guarded
             if not answer:
                 raise AppError("Supervisor 未返回有效内容", code=50287, status_code=502)
         except Exception as exc:
@@ -543,7 +547,7 @@ class MultiAgentWorkflow:
             "agent_end",
             "supervisor_agent",
             "supervisor-synthesis",
-            status="SUCCEEDED",
+            status="DEGRADED" if runtime.context.business_goal_unfulfilled else "SUCCEEDED",
             duration_ms=duration,
             model_calls=1,
             tool_calls=0,
@@ -557,7 +561,7 @@ class MultiAgentWorkflow:
                     "answer": answer,
                     "usage": usage,
                     "evidence": evidences,
-                    "degraded": any(item.status != "SUCCEEDED" for item in results),
+                    "degraded": runtime.context.business_goal_unfulfilled or any(item.status != "SUCCEEDED" for item in results),
                 },
             }
         )
@@ -636,6 +640,8 @@ class MultiAgentWorkflow:
         self, messages: list[ModelMessage], *, context: AgentRuntime | None = None
     ) -> AsyncGenerator[dict, None]:
         runtime = context or AgentRuntime()
+        if runtime.effective_task and messages and messages[-1].get("role") == "user":
+            messages = [*messages[:-1], {**messages[-1], "content": runtime.effective_task}]
         initial: MultiAgentState = {"messages": messages, "results": []}
         async with asyncio.timeout(settings.multi_agent_total_timeout_seconds):
             async for item in self.graph.astream(

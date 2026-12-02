@@ -706,6 +706,15 @@ async def _prepare_with_intent(
         "intent_v15_mode=%s explicit_skill=%s",
         request_id, message_id, conversation_id, skill_mode, intent_mode(), explicit_skill_key,
     )
+    from app.intent.after_sale import request_after_sale_time, resume_after_sale
+
+    if skill_mode != "MANUAL" and explicit_skill_key is None:
+        restored = await resume_after_sale(
+            cast(AsyncSession, db), context, conversation_id, text, request_id, runtime,
+        )
+        if restored is not None:
+            return restored, None
+        text = runtime.effective_task or text
     resolution = await resolve_chat_intent(
         db=cast(AsyncSession, db),
         context=context,
@@ -719,6 +728,13 @@ async def _prepare_with_intent(
         explicit_skill_key=explicit_skill_key,
     )
     apply_resolution_to_runtime(runtime, resolution)
+    if skill_mode != "MANUAL" and explicit_skill_key is None:
+        required = await request_after_sale_time(
+            cast(AsyncSession, db), context, conversation_id, message_id,
+            text, request_id, runtime,
+        )
+        if required is not None:
+            return required, resolution
     from app.intent.query import describe_query
 
     if describe_query(text).negative:

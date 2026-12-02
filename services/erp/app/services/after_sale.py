@@ -170,6 +170,7 @@ class AfterSaleService:
                 return_quantity=int(return_qty or 0),
                 requested_refund_amount=float(order.requested_refund_amount),
                 approved_refund_amount=_money(order.approved_refund_amount),
+                currency_code=order.currency_code,
                 requested_by_name=requested_name,
                 created_at=order.created_at,
             )

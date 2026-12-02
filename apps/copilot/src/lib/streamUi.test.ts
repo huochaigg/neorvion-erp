@@ -7,6 +7,27 @@ function message(delta: string): StreamEvent {
 }
 
 describe('shouldApplyStreamEvent', () => {
+  it('补参任务结束后新 Run 可接收事件，旧 Run 的迟到追问和 replay 均被隔离', () => {
+    const activeRunId = 'fresh-after-sale';
+    const received: string[] = [];
+    const replay = (runId: string, event: StreamEvent) => {
+      const queue = createStreamFrameQueue({
+        onEvent: (frame) => {
+          if (shouldApplyStreamEvent({ runId, activeRunId, pendingConversationId: 34, selectedConversationId: 34 })) {
+            received.push(frame.event);
+          }
+        },
+        schedule: (callback) => { callback(); return 1; },
+        cancel: vi.fn(),
+      });
+      queue.push(event);
+      queue.flush();
+    };
+    replay('expired-after-sale', { event: 'intent_clarification', data: { status: 'COLLECTING' } });
+    replay('expired-after-sale', { event: 'message', data: { delta: '旧追问' } });
+    replay(activeRunId, { event: 'message', data: { delta: '当前任务回答' } });
+    expect(received).toEqual(['message']);
+  });
   it('忽略已切换的旧 run', () => {
     expect(
       shouldApplyStreamEvent({

@@ -15,6 +15,7 @@ from app.tools.schemas import (
     GetProductArgs,
     GetSalesOrderArgs,
     GetWarehouseArgs,
+    ListAfterSalesArgs,
     ListKnowledgeBasesArgs,
     ListPurchaseOrdersArgs,
     ListSalesOrdersArgs,
@@ -179,6 +180,13 @@ class ToolSpec:
                 "currency_scope": "ERP 已验证单币种；无数据时币种可能为空",
                 "report": _safe_projection(data),
             }
+        if self.name == "list_after_sales" and isinstance(data, dict):
+            items = data.get("items")
+            total = data.get("total")
+            page = data.get("page")
+            page_size = data.get("page_size")
+            if isinstance(items, list) and isinstance(total, int) and isinstance(page, int) and isinstance(page_size, int):
+                data = data | {"has_more": page * page_size < total}
         return _safe_projection(data)
 
 
@@ -282,6 +290,13 @@ def build_tool_registry() -> ToolRegistry:
                 PermissionCode.AFTER_SALE_READ.value,
                 "/api/v1/after-sales",
                 "after_sale_id",
+            ),
+            ToolSpec(
+                "list_after_sales",
+                "按售后申请创建时间、状态和类型分页查询售后单；返回 total，分析全量须翻页；退款金额按币种核对，不得跨币种相加。",
+                ListAfterSalesArgs,
+                PermissionCode.AFTER_SALE_READ.value,
+                "/api/v1/after-sales",
             ),
             ToolSpec(
                 "list_knowledge_bases",

@@ -166,6 +166,13 @@ def test_outbounded_order_can_create_three_types(client: TestClient) -> None:
     assert preview["items"][0]["returnable_quantity"] == 7
     listed = client.get("/api/v1/after-sales", headers=data["header"]).json()["data"]
     assert listed["total"] >= 1
+    assert listed["items"][0]["currency_code"] == data["order"]["currency_code"]
+    future = client.get(
+        "/api/v1/after-sales",
+        params={"created_from": "2100-01-01T00:00:00"},
+        headers=data["header"],
+    ).json()["data"]
+    assert future["total"] == 0
 
 
 def test_waiting_outbound_cannot_create_after_sale(client: TestClient) -> None:

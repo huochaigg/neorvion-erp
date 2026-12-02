@@ -179,6 +179,7 @@ class AfterSaleListItem(BaseModel):
     return_quantity: int
     requested_refund_amount: float
     approved_refund_amount: float | None
+    currency_code: str
     requested_by_name: str | None
     created_at: datetime
 

@@ -75,6 +75,7 @@ def build_agent_registry() -> AgentRegistry:
                     "get_sales_trend",
                     "get_top_sales_customers",
                     "get_after_sale",
+                    "list_after_sales",
                     "analyze_inventory_coverage",
                 }
             ),

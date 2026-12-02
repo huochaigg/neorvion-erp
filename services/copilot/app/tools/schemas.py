@@ -98,6 +98,30 @@ class GetAfterSaleArgs(ToolArgs):
     after_sale_id: int = Field(gt=0)
 
 
+class ListAfterSalesArgs(ToolArgs):
+    """按售后申请创建时间查询；退款或完成时间不能使用此筛选口径。"""
+
+    q: str | None = Field(default=None, max_length=64)
+    sales_order_id: int | None = Field(default=None, gt=0)
+    customer_id: int | None = Field(default=None, gt=0)
+    sku_code: str | None = Field(default=None, max_length=64)
+    type: str | None = Field(default=None, max_length=24)
+    status: str | None = Field(default=None, max_length=24)
+    refund_status: str | None = Field(default=None, max_length=16)
+    created_from: datetime | None = Field(default=None, description="售后申请创建时间下界，含时区")
+    created_to: datetime | None = Field(default=None, description="售后申请创建时间上界，含时区")
+    page: int = Field(default=1, ge=1, le=20)
+    page_size: int = Field(default=20, ge=1, le=settings.tool_max_page_size)
+
+    @model_validator(mode="after")
+    def validate_range(self) -> ListAfterSalesArgs:
+        if any(value is not None and (value.tzinfo is None or value.utcoffset() is None) for value in (self.created_from, self.created_to)):
+            raise ValueError("售后申请时间范围必须包含时区")
+        if self.created_from and self.created_to and self.created_from > self.created_to:
+            raise ValueError("created_from 不能晚于 created_to")
+        return self
+
+
 class SearchKnowledgeArgs(ToolArgs):
     query: str = Field(min_length=2, max_length=1000, description="要检索的业务规则或制度问题")
     knowledge_base_ids: list[int] = Field(

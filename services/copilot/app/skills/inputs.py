@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.config import settings
 from app.core.exceptions import AppError
 from app.mcp.security import validate_arguments
+from app.skills.time_range import parse_business_range
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,11 +77,9 @@ class SkillInputCollector:
     def is_date_supplement(cls, task: str) -> bool:
         """仅将独立时间参数识别为补参，包含新业务任务的句子须重新判断。"""
         text = task.strip().rstrip("！!。.").strip()
-        relative = cls._relative_days.fullmatch(text)
-        return bool(
-            (relative is not None and 1 <= int(relative.group(1)) <= 366)
-            or cls._date_range.fullmatch(text)
-        )
+        if re.search(r"分析|查询|统计|订单|售后|库存|采购|客户", text):
+            return False
+        return parse_business_range(text, cls.business_today()) is not None
 
     def _extract(self, name: str, spec: dict[str, Any], task: str, today: date) -> Any:
         lowered = name.lower()
@@ -88,15 +87,8 @@ class SkillInputCollector:
             match = re.search(r"\bSKU[-_A-Za-z0-9]+\b", task, re.I)
             return match.group(0) if match else None
         if lowered in {"start_date", "end_date"}:
-            dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", task)
-            if dates:
-                return dates[0 if lowered == "start_date" else min(1, len(dates) - 1)]
-            relative = self._relative_days.search(task)
-            if relative and 1 <= int(relative.group(1)) <= 366:
-                end = today
-                start = end - timedelta(days=int(relative.group(1)) - 1)
-                return (start if lowered == "start_date" else end).isoformat()
-            return None
+            period = parse_business_range(task, today)
+            return period[0 if lowered == "start_date" else 1].isoformat() if period else None
         if lowered == "query":
             return task.strip() if len(task.strip()) >= int(spec.get("minLength", 1)) else None
         if lowered in {"knowledge_base_ids", "knowledge_base_id"}:

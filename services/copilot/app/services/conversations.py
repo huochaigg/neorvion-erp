@@ -33,7 +33,7 @@ _RETRY_BLOCKED_TOOL_STATUSES = {"SUCCEEDED", "RUNNING", "UNKNOWN", "CANCELLED", 
 _SAFE_RETRY_READ_TOOLS = {
     "list_sales_orders", "get_sales_order", "get_sales_summary", "get_sales_trend",
     "get_top_sales_customers", "get_inventory", "get_product", "search_products",
-    "list_purchase_orders", "get_warehouse", "get_after_sale", "list_knowledge_bases",
+    "list_purchase_orders", "get_warehouse", "get_after_sale", "list_after_sales", "list_knowledge_bases",
     "search_knowledge", "analyze_inventory_coverage",
 }
 
