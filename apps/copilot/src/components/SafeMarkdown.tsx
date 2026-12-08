@@ -37,13 +37,39 @@ type Block =
   | { type: 'paragraph'; text: string };
 
 function splitRow(row: string) {
-  return row
-    .split('|')
-    .slice(1, -1)
-    .map((cell) => cell.trim());
+  const cells: string[] = [];
+  let cell = '';
+  for (let index = 0; index < row.length; index += 1) {
+    const char = row[index];
+    const next = row[index + 1];
+    if (char === '\\' && (next === '|' || next === '\\')) {
+      cell += next;
+      index += 1;
+    } else if (char === '|') {
+      cells.push(cell.trim());
+      cell = '';
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell.trim());
+  // 首尾竖线可省略；转义的竖线保留在单元格内。
+  if (cells.length > 1 && cells[0] === '') cells.shift();
+  if (cells.length > 1 && cells[cells.length - 1] === '') cells.pop();
+  return cells;
 }
 
 const ATX_HEADING = /^(#{1,3})\s+(.*)$/;
+
+/** 表头和分隔行必须列数一致，供块解析和段落边界共用。 */
+function tableHeaders(line: string, divider: string): string[] | null {
+  if (!line.includes('|') || !divider.includes('|')) return null;
+  const headers = splitRow(line);
+  const separators = splitRow(divider);
+  return headers.length === separators.length && separators.every((cell) => /^:?-+:?$/.test(cell))
+    ? headers
+    : null;
+}
 
 function isParagraphBreak(line: string) {
   return (
@@ -57,7 +83,7 @@ function isParagraphBreak(line: string) {
 }
 
 export function parseMarkdownBlocks(text: string): Block[] {
-  const lines = text.split('\n');
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: Block[] = [];
   let index = 0;
   const limit = lines.length + 2;
@@ -93,12 +119,15 @@ export function parseMarkdownBlocks(text: string): Block[] {
       continue;
     }
     const divider = index + 1 < lines.length ? (lines[index + 1] ?? '') : '';
-    if (/^\|.+\|$/.test(line) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(divider)) {
-      const headers = splitRow(line);
+    const headers = tableHeaders(line, divider);
+    if (headers) {
       index += 2;
       const rows: string[][] = [];
-      while (index < lines.length && /^\|.+\|$/.test(lines[index] ?? '')) {
-        rows.push(splitRow(lines[index] ?? ''));
+      while (index < lines.length) {
+        const current = lines[index] ?? '';
+        if (isParagraphBreak(current) || !current.includes('|')) break;
+        const cells = splitRow(current);
+        rows.push(headers.map((_, column) => cells[column] ?? ''));
         index += 1;
       }
       blocks.push({ type: 'table', headers, rows });
@@ -123,7 +152,7 @@ export function parseMarkdownBlocks(text: string): Block[] {
     const body: string[] = [];
     while (index < lines.length) {
       const current = lines[index] ?? '';
-      if (isParagraphBreak(current)) break;
+      if (isParagraphBreak(current) || tableHeaders(current, lines[index + 1] ?? '')) break;
       body.push(current);
       index += 1;
     }
