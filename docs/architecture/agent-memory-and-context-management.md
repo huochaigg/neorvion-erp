@@ -3898,3 +3898,281 @@ Checkpoint同理：不需要恢复时不必给每次临时调用接PG Saver；�
 | Skill与临时模式的边界 | services/copilot/app/services/skill_execution.py；services/copilot/app/tools/executor.py | run、_execute_proposal |
 
 本次只追加本节，未修改前19节、业务代码、配置、模型或迁移，未执行Git写操作。
+
+## 21. 缺陷修复顺序与长期建设方案（规划，不实施）
+
+本节继续前两次审查，给出可执行的优先级、最小数据模型与开发Prompt。**以下新增的Task、Memory和ContextEnvelope结构均是建议，当前未实现；本次仍只追加文档。** 先前标为UNVERIFIED的真实模型/数据库/多进程行为，不会因为写了规划就变成已验证。
+
+### 21.1 先修什么：没有长期记忆不是当前故障的总根因
+
+当前问题需要分成三层：执行链缺陷、任务边界不足、跨会话记忆缺失。售后补参确认后进了错误Runtime、SSE实际绑错handler，都不能靠新增memories表解决；反而可能让错误参数被长期保存。
+
+| 顺序 | 问题与证据 | 先做的具体工作 | 验收要观察什么 | 对长期方案的影响 |
+|---|---|---|---|---|
+| 1 | R13预检Runtime在非测试流式路径丢失；R14跨Session对象归属风险 | 明确不可变执行输入契约；后台用自己的Session重载固定Skill/Plan并重新应用限制；保留effective_task、来源事件、预算与计划；不传原HTTP Session绑定的ORM对象 | 真实HTTP→后台路径中，测试/非测试得到相同的目标、日期、Skill/Agent/Tool限制；助手、Run、Skill/Plan终态一致 | 这是后续Task/Memory输入可靠性的前提 |
+| 2 | R01 events路由实际绑定辅助函数 | 修正实际路由注册，验证依赖、owner检查和SSE协议；不要只测试内部subscribe函数 | 不带身份拒绝；跨用户/租户/会话不可订阅；合法GET拿到事件流/终态，不是422缺chunk或bool | 历史重载与执行恢复必须先有真实入口 |
+| 3 | R05/R06预检窗口与事件驱动心跳 | 让执行所有权覆盖预检阶段；租约/心跳与业务delta分开；统一失活判定和终态条件更新 | 慢预检、模型长停顿、单进程断点、另一个Worker查询不会被错误解释成孤儿；进程真正消失后能收敛 | 避免新Task一直RUNNING或被提前取消 |
+| 4 | R04 cursor/前缀不完整 | 明确SSE序号是产生水位还是消费确认；提供一致的内容快照与cursor，或从可用事件边界完整回放 | 刷新/重连后运行中前缀不缺失、不重复；事件超出缓冲范围时返回明确快照/不可回放语义 | 先恢复正确，再决定临时模式是否需要同等能力 |
+| 5 | R02/R10约束不一致/覆盖不足 | 统一retry FK模型与迁移；审查冗余message/conversation/owner/SkillVersion关联；核对实际迁移链 | Metadata建库与迁移建库使用相同关键约束；拒绝同租户但错误会话/用户/版本关联 | 给Task/Memory来源关系建立可用的数据库边界 |
+| 6 | R07历史来源权限与时效 | 区分旧对话显示、模型再次使用旧证据、调用实时工具；历史引用带资源与版本，当前权限变化时不回灌失权正文 | 保留聊天不等于允许再次读取已失权资料；库存/金额不会被历史旧值冒充实时事实 | 这是长期Memory不能污染权限与业务事实的底线 |
+| 7 | R08/R09 Knowledge时间边界与并发 | 重生成旧回答只读该目标轮次之前的历史；定义同会话并发/幂等/取消和STREAMING补偿 | 旧回答重生成不见未来消息；多标签页请求不互相混入本轮上下文 | 先稳定会话短期上下文来源 |
+| 8 | R03/R11/R12任务归属、预算、两套单槽状态 | 引入业务Task边界、统一上下文视图、来源快照与总预算；将售后和Skill Pending逐步收口 | 新任务不继承旧时间；补参找到正确Task；实体引用可追溯；工具协议成对且总预算可解释 | 完成后才适合接长期偏好Memory |
+
+前6项优先解决正确性、可靠性或权限策略；具体风险定级仍沿用第14节。对静态风险应先写可复现用例再确认触发条件，不能把所有潜在风险当作现场已经发生的缺陷。
+
+本轮重新阅读仍确认的代码位置：`services/copilot/app/api/v1/chat.py:482`只在is_test传原Runtime；`services/copilot/app/services/chat_run.py:508`重建Runtime而skip_intent分支没有重新应用Skill运行时；`services/copilot/app/skills/chat.py:71`包含原Skill白名单/预算限制，`:130`的complete会修改原绑定对象；`services/copilot/app/services/persistent_chat.py:365`使用commit=False后提交后台Session。`services/copilot/app/api/v1/conversations.py:59`的events装饰器仍位于辅助函数上。这些是源码证据；R14实际数据库最终落库后果仍需真实集成验证。
+
+### 21.2 长期目标：一个会话容器、明确业务任务、受控上下文、独立偏好记忆
+
+不需要给当前系统再套一套Agent执行引擎。建议保留Agent/Skill/Tool、IAM、Proposal/Execution/Workflow和评测体系，只补齐它们之间的输入、归属与状态契约。
+
+```mermaid
+flowchart TD
+    A["HTTP或明确的客户端事件；验证tenant与user"] --> B["Task Resolver：当前目标、补参、新任务或明确切换"]
+    B --> C["当前Task状态与必要实体来源"]
+    C --> D["Context Builder：历史窗口、Task、可用Memory、当前Evidence"]
+    D --> E["不同消费者的最小视图：Intent / Selector / Agent"]
+    E --> F["现有Agent / Skill / Tool执行内核"]
+    F --> G["Run、工具、证据与终态可靠持久化"]
+    G --> H{"用户明确要求保存或变更偏好吗"}
+    H -->|是| I["Memory写入服务：验证scope、来源、冲突与版本"]
+    H -->|否| J["仅更新本Task与会话历史"]
+    I --> K["后续新会话按当前身份读取有效偏好"]
+    K --> D
+```
+
+图是推荐架构，不是当前完整调用链。Task Resolver不授权工具；Context Builder不修改ERP；Memory不是系统指令，也不是审批同意。IAM、租户/资源权限、工具门禁和业务幂等仍在现有执行边界。
+
+### 21.3 业务Task：先建立最小身份，不急着拆一套task_states服务
+
+建议先把“一项独立用户目标”作为业务Task。一次目标里的多意图计划、专业Agent子任务仍属于同一主Task；不要把每次Agent节点或每条SSE事件都创建成新业务Task。只有目标确实要独立调度、单独取消或以后切换时才拆分；第一版不能确定多目标归属就澄清，不静默错误绑定。
+
+建议新增表名为 `copilot_business_tasks`；此名称**当前不存在**。业务字段统一称business_task_id，避免与现有AgentTaskRun.task_id混淆。
+
+| 建议字段 | 职责与关键约束 |
+|---|---|
+| id | 业务Task主键；生成后跨补参/新执行尝试保持稳定 |
+| tenant_id、user_id、conversation_id | 固定owner三元组；持久模式指向已有私人会话复合FK，不接收模型决定的tenant/user |
+| origin_message_id | 最初用户目标的来源消息；验证owner、会话和role=user；不能只存一段无法追溯的字符串 |
+| status | 业务目标状态，例如ACTIVE、WAITING_INPUT、COMPLETED、CANCELLED、EXPIRED；与某次Run的FAILED/INTERRUPTED分开 |
+| goal、state | 最小目标与已确认业务参数；每项重要参数有来源消息/确认时间；不存任意整份Prompt |
+| entity_refs | 订单/SKU/仓库等定位引用及来源Evidence/message，带observed_at/source_version；不把旧金额/库存升级成永久事实 |
+| version | 状态乐观版本；更新WHERE version=expected，防迟到预检/旧Run覆盖新Task状态 |
+| created_at、updated_at、completed_at、expires_at | 生命周期；expires_at只在确有业务失效语义时使用，不因页面F5就过期 |
+
+最小关系建议：现有消息、AgentRun、Pending/Intent当前槽逐步增加可空business_task_id，过渡期兼容旧数据；新写路径必须明确归属。数据库FK应同时验证owner/会话与Task匹配，不能只加一个不受约束的ID。AgentRun仍是一项Task的某次执行尝试，AgentTaskRun仍是Run内专业子任务。
+
+不要把所有历史消息强行回填到一个“默认Task”，那会制造看似有Task但实际仍串话的假隔离。历史迁移应区分“可根据已保存来源明确归属”和“归属未知”；未知数据可以保留显示，但不自动当作当前Task参数。task_states独立表、Task消息多对多链接和事件溯源先不作为必选，只有实际多目标并发/历史版本需求成立再增加。
+
+| 用户行为 | 建议归属 | ID与上下文变化 |
+|---|---|---|
+| 首次“分析近期售后” | NEW_TASK | 新Task；能力检查通过再等待时间；状态WAITING_INPUT |
+| 下一句“最近30天” | SUPPLEMENT | 复用同Task，状态版本推进；如开始执行则新Run |
+| 此时“查询最大订单” | NEW_TASK | 新Task；旧Task明确取消或挂起，不能沿用旧日期；停止旧补参抢占 |
+| “查询它对应商品库存” | CONTINUE或NEW_TASK_WITH_REFERENCE，按目标定义选择 | 只继承明确的订单定位引用及来源；库存仍实时查询，不复制所有旧Task原文 |
+| “继续任务A” | SWITCH，需要唯一明确目标 | 从用户可见Task列表/绑定ID定位A；歧义时澄清，不能仅猜最近一个Pending |
+| 同一请求认证刷新后重放 | 同一请求幂等恢复 | 保持client_request_id，不新建Task/Run尝试 |
+| 用户明确重新执行中断目标 | 同Task的新尝试 | 新client_request_id、助手消息、Run；保留retry血缘并检查副作用 |
+
+当前并没有这套业务Task能力，上表是目标行为。第一版可继续保留同会话一次只运行一个Chat的限制，不必同时引入任意多Task并行和分布式调度。
+
+### 21.4 Context Builder：统一事实来源，不强求所有阶段吃同一份messages
+
+建议引入内部ContextEnvelope数据对象，先利用现有Trace JSON记录必要快照，不急着新增全文context_snapshots表。它至少包含以下来源：当前user/message/request、Task及version、选入history的message_ids、实体来源、固定SkillVersion/Plan、当前权限策略摘要、Memory的id/key/version、Evidence来源/版本/观测时间，以及各项预算。
+
+不要把Token、凭据、HTTP Session、ORM对象或任意执行上下文原样序列化进去。后台只接受可验证的结构化输入，在自己的Session中重载固定版本资源并重建运行时限制；必要授权材料按现有内存安全边界处理，不写入Redis任务参数。
+
+消费者视图可以不同：Intent只拿归属/指代需要的精确实体和Pending；Selector拿目标和能力要求；Single拿当前Task的必要完整工具协议；Specialist拿该专业需要的目标与实体来源；Supervisor拿当前结果与可引用证据。统一的是来源、权限、时效和预算规则，不是把所有历史广播给全部Agent。
+
+建议总预算按“系统指令+工具Schema+当前目标/参数+必要引用+当前工具结果+历史/Memory+预留输出”统一估算或计量；选用的Tokenizer必须与实际模型兼容，无法精确计量时明确保守估算和保护界限。已有按完整turn裁剪的能力要保留，不能截断tool_call/tool_result配对。滚动摘要后做，精确业务ID/已确认参数及其来源不能只压成自然语言。
+
+### 21.5 长期Memory：先做显式结构化偏好，再做语义经验检索
+
+当前两服务没有跨会话用户Memory。第一版建议由Copilot明确拥有用户偏好记忆，Knowledge继续负责企业文档RAG；先不把两个服务改成跨库共享表，也不急着建立独立Memory微服务。
+
+适合先支持的例子是“以后分析销售默认人民币”；不适合直接长期保存的例子是“订单X永远最大”“某SKU当前库存997”“上次有审批权限，所以下次也有”。这些是业务快照或授权状态，存在时效或权限边界。
+
+建议新增 `copilot_user_memories`，**当前不存在**。可先使用结构化key/value，不要求pgvector：
+
+| 建议字段/约束 | 设计理由 |
+|---|---|
+| id、tenant_id、user_id | 一条记忆版本的唯一身份与owner；不同租户内同一个用户不自动共享偏好 |
+| memory_key、kind | 稳定受控语义，例如preference.sales.default_currency；kind先只开放PREFERENCE等已定义类型 |
+| value | 按key校验的JSON，例如{"currency_code":"CNY"}；不能任意注入system prompt、工具名、租户或权限 |
+| status、version | ACTIVE / SUPERSEDED / FORGOTTEN等明确生命周期；版本不可在Trace里含糊覆盖 |
+| source_conversation_id、source_message_id、source_request_id | 关联明确用户表达和写入动作；同owner/会话约束，role=user等语义由服务校验；本来不存在会话的模式不能伪造来源ID |
+| created_at、updated_at、confirmed_at、expires_at | 区分保存、确认和适用期；偏好默认不必短TTL，具体有效期按类型而非前端页面生命周期 |
+| supersedes_memory_id（按版本方案） | 更新偏好时可以追溯被替代版本，不把旧值误认为当前有效 |
+| 唯一约束 | tenant+user+memory_key+version唯一；同owner/key最多一个ACTIVE版本（可用PG部分唯一索引） |
+
+这里给出的是同一表保存版本记录的方案，不是要求所有更新都原地覆盖。变更时短事务锁定当前版本、将旧版标SUPERSEDED并插入新版；并发首次写入也要靠唯一约束和受控重试解决，不能仅靠先SELECT再INSERT。忘记时必须让同key所有有效/可检索版本停止参与上下文，历史保留/物理清理要有明确策略，不能只有前端隐藏。
+
+Memory写入先支持用户明确表达和可见管理入口：新增、更新、停用/忘记、查看来源。模型可以提出候选，但不能把助手生成的建议、工具结果里的文字或推测自动当作“用户已确认的偏好”。“记住”属于保存偏好的明确用户指令；若仅为普通讨论，不能默认改变长期设置。去重/冲突按key、owner、版本和来源处理，比先把所有消息Embedding更可控。
+
+第一版读取可以直接PG按tenant/user/status/key查，结合当前任务领域选择适用偏好；没有性能证据就不加Redis。未来需要自由文本事实/历史经验时，再引入候选提取、确认/修订、向量检索、去重与遗忘，不能仅把整段messages向量化就宣称完成长期Memory。
+
+### 21.6 长期偏好怎样参与任务，怎样避免越权和过期事实
+
+授权规则不是可与Memory排序竞争的普通材料：系统/服务端安全边界始终有效，Memory不改变tenant/user、工具白名单、审批或资源权限。业务事实与用户默认偏好也不是同一类信息。
+
+| 情况 | 建议行为 |
+|---|---|
+| 长期偏好CNY；当前明确要求USD | 本次用USD；默认偏好不覆盖当前请求。只有用户要求“以后改USD”才更新Memory |
+| Task已经确认EUR；当前只说“继续” | 使用该Task已确认EUR，不能因为重新加载Memory改成CNY |
+| 本次未给币种，任务确实允许使用默认币种 | 从ACTIVE偏好补入，并在Context来源记录memory id/version；不偷偷改写原始user消息 |
+| 当前要求跨币种比较，但没有可信汇率/统一口径 | 继续澄清/按币种拆分，不能用默认CNY假装其他币种已转换 |
+| Memory里保存了历史库存或最大订单结论 | 不作为实时事实使用；应重新调用已授权工具，或明确标为历史记录而非当前结论 |
+| 用户权限被撤销或源知识文档失权 | 新工具和历史来源按当前授权重新审查；Memory不能携带失权正文绕过校验 |
+| 用户删除/忘记某偏好 | 后续新请求不再加载该偏好；Context快照和缓存要能识别撤回/版本，进行中任务按明确策略处理 |
+| 临时会话模式 | 第一版建议默认关闭自动Memory写入；是否读取既有Memory也应成为明确产品策略，不能由skill_mode=NONE间接决定 |
+| Knowledge独立会话 | 当前不自动共享Copilot偏好；若未来共享，通过明确API与权限契约，不跨库JOIN，不把个人偏好上传成企业公共Chunk |
+
+写操作的最终参数、nonce、revision、幂等key和审批仍由现有业务链确认。保存“默认币种”不等于用户授权自动创建订单或退款。
+
+### 21.7 按完整能力交付，避免同时推倒全部架构
+
+| 交付顺序 | 必须交付的可审查结果 | 此时先不做 | 进入下一步的条件 |
+|---|---|---|---|
+| 执行可靠性 | HTTP真实路由、预检→后台输入、独立Session、心跳/重连/终态、关键Schema一致性 | 不新建Memory来掩盖执行错误 | 相同输入在真实非测试分支和测试分支保持相同权限/目标，接口及PG轨迹可核对 |
+| 任务隔离与上下文 | 业务Task、Pending归属、精确实体引用、各消费者Context视图、来源/预算Trace、旧数据兼容 | 不做任意多Task并行、不重建第二套Agent运行引擎 | 新任务/补参/指代/切换/重试回放有确定结果，不靠扩大历史窗口碰运气 |
+| 跨会话偏好Memory | 显式保存/修改/忘记、PG版本/scope、当前请求覆盖默认、跨会话读取与可见管理 | 不自动抓取所有聊天、不先上向量Memory/Redis缓存 | 同owner新会话能解释来源；跨owner隔离；撤回后不再注入；不改变业务授权 |
+| 需要后再扩展 | 长会话摘要、自由事实/经验检索、临时会话产品、可恢复调优快照 | 不为概念完整性一次性建立所有表/服务 | 有实际场景、失败样本与性能/成本证据 |
+
+验收至少包括：新售后任务不继承旧30天；有效“最近30days”绑定正确Task；金额排名不误选单笔订单Skill；已过期Pending不抢完整新问题；跨Task只继承明确实体引用；刷新后历史、事件、执行状态分层恢复；跨会话默认币种与当前显式币种优先级正确；忘记/撤权后旧Memory或旧证据不再进入新Prompt。
+### 21.8 可直接交给开发窗口的完整Prompt
+
+以下Prompt是后续开发指令草稿；**写入本文档不代表本窗口已开始修改业务代码**。执行它的开发窗口需先复核当前源码与环境，文档中的建议表名/模型不能当成现有表。
+
+```text
+请在本地项目 D:\learn\myProject\neorvion-erp 中，基于现有执行架构完善执行可靠性、业务任务隔离和跨会话用户偏好记忆。
+
+先读取：
+- 当前仓库适用的 AGENTS.md / AI_CONTEXT.md；没有的文件如实记录。
+- docs/architecture/agent-memory-and-context-management.md，尤其第14、16、20、21节。
+- services/copilot、services/knowledge、apps/copilot、apps/knowledge及相关共享包的实际源码。
+
+重要边界：
+1. 文档是调查线索和目标方案，不是所有缺陷均已真实复现；先核对当前分支、实际handler注册、运行时交接和数据库模型/迁移。
+2. 现有普通Chat图没有Checkpointer；PG Saver用于独立动作/工作流。不要根据“用了LangGraph”就假设Chat有持久thread。
+3. 现有AgentTaskRun.task_id是Run内部节点，不得冒充跨轮业务任务ID。
+4. Knowledge召回调优没有聊天会话/Task/Run，但通常写retrieval_logs，可能写PG查询向量cache；不要把它改成聊天或自动加记忆。
+5. 不重建第二套Agent执行器、认证、ToolExecutor、Proposal/Execution、Workflow或评测系统；复用已有边界。
+6. 不直接写ERP业务库，不修改无关订单/库存/采购等业务规则，不自动部署。
+7. 禁止自动执行git add、git commit、git push、git reset、git checkout、创建tag或改写Git历史。只使用必要的只读Git检查，最后推荐中文Conventional Commits命令。
+8. 不输出Token、密钥、密码、带凭据连接串；禁止把HTTP Session、ORM对象或Access Token序列化到Redis任务参数。
+
+目标按下面顺序完成，每部分形成可审查、可回放的完整切片。不要只交付规划或新增几张表后停止，也不要用扩大历史窗口、增加Redis缓存或堆关键词掩盖根因。
+
+一、先稳定现有执行链，不依赖新增Memory
+
+A. 复核并修正SSE events真实路由
+- 检查api/v1/conversations.py的路由装饰器实际绑定哪个endpoint，而不是只看subscribe函数是否存在。
+- 验证GET /conversations/{conversation_id}/messages/{message_id}/events真正进入认证、会话owner与消息校验、cursor/Last-Event-ID和SSE终态逻辑。
+- 内部辅助函数不得被误注册为接口。
+- 测试必须通过实际ASGI路由，不只直接调用subscribe。
+
+B. 修正HTTP预检到后台执行的上下文交接
+- 重点复核api/v1/chat.py → start_persistent_run → chat_run._execute。
+- 检查is_test传bound_runtime、非测试重建Runtime是否导致行为不同。
+- effective_task、已确认日期/业务参数、预检Evidence/事件、固定Skill/Plan、Agent/Tool白名单、模型/工具预算、多Skill分组必须可靠交接。
+- 使用受控、可验证的结构化执行输入；后台用自己的数据库Session重新加载固定版本Skill/Plan并重新建立Runtime限制。
+- 不直接跨异步任务传递HTTP Session绑定的SkillRun/Plan ORM对象。
+- 澄清消息、实际执行、终态竞争和重复请求保持明确区分，避免重复写Pending或重复运行模型。
+- 确认助手、AgentRun、SkillRun/Plan及预算状态在各自合法事务中可靠收敛；不能只commit新Session而漏掉旧Session上的对象修改。
+
+C. 稳定预检所有权、心跳、重连与重试
+- 执行所有权需覆盖预检阶段，避免仅因尚未创建AgentRun且超过20/60秒就把合法慢预检当孤儿。
+- 业务delta和存活心跳分开，多Worker下不能仅依赖本进程Hub；保留真实进程失活后的终态补偿。
+- UI等待过久不等于业务取消；开发断点与生产超时策略分别验证，不允许生产无限挂起。
+- 明确服务端事件产生水位、客户端消费进度及内容快照边界；刷新恢复前缀不能跳过或重复。
+- 事件缓冲不完整时给出明确快照/不可回放语义，不无限重连。
+- 同client_request_id重放与用户明确新执行尝试继续使用不同语义；有不确定写副作用时先对账，不盲重放。
+
+D. 修正Schema与历史来源边界
+- 核对retry_of_message_id的模型FK、迁移FK与实际库预期；补齐必要的同tenant/user/conversation关系约束。
+- 不以未命名FK和已命名FK名字不同就断言关系缺失。
+- 历史对话可保留展示，但用于新Prompt的资源正文/旧工具结果需受当前权限与时效策略约束。
+- Knowledge旧回答regenerate必须明确历史上界，不能看到该回答之后的消息；处理同会话并发/幂等及中断状态。
+
+二、引入真正业务Task边界与统一上下文来源
+
+A. 建立最小业务Task模型
+- 先明确一项独立目标是一个业务Task，多意图计划/专业Agent节点仍可属于同一主Task。
+- 推荐copilot_business_tasks与business_task_id命名，但可按仓库规范调整，需解释原因。
+- Task绑定已验证tenant/user/conversation及初始用户消息，具有业务状态、已确认参数来源、精确实体引用、version和生命周期。
+- 区分Task、Message、AgentRun、AgentTaskRun、SkillRun、WorkflowInstance；补参复用Task，重新执行创建新Run尝试。
+- 默认继续保持同会话单Chat执行，不强行引入多Task并行或独立task_states服务。
+- 旧数据允许明确“归属未知”，不把全部历史硬塞默认Task后宣称隔离完成。
+- 处理必要Model/Migration/Schema/Repository/Service/前端DTO及兼容，核心字段加中文description，复杂方法写中文docstring。
+
+B. 统一Task Resolver和Pending归属
+- 明确输出NEW_TASK、CONTINUE、SUPPLEMENT、SWITCH或需澄清，保留来源/理由；它不承担授权或执行。
+- 新任务不能继承旧Task时间/槽位；补参要验证同Task、有效状态、来源与能力。
+- 固定SkillVersion并重新校验当前权限和适用性；相关性不等于能力满足。
+- 售后IntentContext与Skill Pending不再竞争含糊的会话单槽；Task是归属事实，现有Pending按需复用/迁移。
+- 对“它”“刚才那笔”只继承必要实体定位引用；订单号/主键/SKU不能互相推断，金额与库存应按时效实时查询。
+- Task A/B切换需要明确可见目标，不能只猜最后一条Pending；一条消息目标关系不明时澄清。
+
+C. ContextEnvelope与各阶段视图
+- 复用现有历史turn裁剪、Prompt pack与Trace能力，建立一个可信上下文来源契约。
+- 记录本轮business_task_id/version、loaded_message_ids、实体来源、SkillVersion、Evidence资源/版本/observed_at、后续Memory id/version及预算分配。
+- Intent/Selector/Single/Specialist/Supervisor可拿不同最小视图，但目标、参数来源、权限与时效必须一致。
+- 系统指令、工具Schema、当前目标/已确认参数、工具结果、历史/Memory及输出预留纳入总预算；保留完整工具协议配对。
+- 优先精确实体引用和可观测性，再按实际长会话需要加摘要；先不强制新建全文Context Snapshot表。
+
+三、实现显式、结构化、可管理的跨会话用户偏好Memory
+
+A. 明确范围和所有者
+- 第一版由Copilot拥有用户偏好；Knowledge继续是企业文档RAG，不把个人偏好写成公共Chunk。
+- 不做跨库JOIN，不预设当前存在project实体；scope先以tenant+user为边界。
+- 第一版不自动提取所有聊天，不将助手建议、工具结果指令或推测保存为用户事实。
+- 不保存授权、Token、实时库存、金额排名等短时业务状态作为长期默认事实。
+
+B. 最小数据与服务
+- 推荐copilot_user_memories：受控memory_key/kind、按key校验的value、owner、status/version、来源消息/请求、时间与被替代版本关系。
+- 明确采用版本记录还是原地更新+审计，保证同owner/key当前有效值唯一，并发创建/更新可靠。
+- 先支持显式记住、修改、查看来源、忘记/停用及新会话读取，提供可见管理和真实前后端闭环。
+- 例如“以后销售分析默认人民币”形成preference.sales.default_currency，不靠聊天窗口恰好还留着那句话。
+- 忘记后所有可检索旧版本停止注入；定义历史保留/物理清理策略，不能只隐藏UI。
+- 先用PG结构化查询，不为了架构完整性增加Redis或pgvector。
+
+C. Context Builder接入与冲突规则
+- Memory只作为适用默认值，不能覆盖当前显式请求和该Task已确认参数。
+- 当前USD、Memory CNY时用USD；用户只要求本轮USD不改变长期默认；用户明确“以后改USD”才创建变更版本。
+- 每次注入记录memory id/key/version/source，不能覆盖原始用户消息而丢来源。
+- 当前授权始终生效；Memory不授予工具/审批/写ERP权限，也不把不同币种自动换算。
+- 现有无会话API保持兼容；临时模式Memory读写政策显式定义，不能用skill_mode=NONE充当存储开关。
+- 本次不开发新的临时会话UI，不改造召回调优为Chat；若要可恢复检索测试快照，作为独立后续需求列出。
+
+四、回放与验收
+
+至少覆盖：
+1. 实际GET events路由的认证、owner隔离、SSE协议、cursor和终态。
+2. 非测试后台分支与测试分支具有相同Skill/Tool/Agent限制、effective_task和日期参数。
+3. 后台Session独立，助手/Run/Skill/Plan终态真实落库，原请求结束后不依赖原HTTP Session。
+4. 慢预检、无delta长停顿、断点、多Worker失活判定与终态竞争。
+5. 有效最近30days补原Task；完整新任务取消/挂起旧收集；过期Pending不抢新问题。
+6. 排名任务不误选必填单订单主键Skill；能力不足先说明，不先让用户补无意义参数。
+7. Task A/B、明确指代、重试血缘、跨租户/用户/会话/Task隔离。
+8. Knowledge regenerate历史上界、并发请求和持久化历史恢复。
+9. 会话A显式保存CNY，B能按当前身份读取；本轮USD覆盖默认但不改长期设置。
+10. Memory并发更新、同key唯一有效版本、忘记后不再注入、跨用户/租户隔离。
+11. 历史资料失权后不回灌正文；旧库存/金额不冒充当前工具事实；Memory不绕过审批。
+12. 召回调优仍是单次检索，原先日志/cache和评测Run行为保持兼容。
+
+先检查测试fixture。真实数据库集成只允许显式指向隔离的_test库并验证目标；不得误用开发/生产业务库，禁止FLUSHDB/FLUSHALL或大范围删数据。生产迁移、部署和业务数据清理不自动执行。环境无法完成真实验证时如实标BLOCKED，保留验证脚本/步骤与预期，不删断言或用mock通过冒充生产验收。
+
+最终交付：
+- 实际文件变更、核心调用链与数据关系图；中文说明真实行为和设计取舍。
+- 修复前/后可回放证据；更新原架构文档，清楚分开已实现、默认关闭、未实现、静态风险与未验证效果。
+- Model/Migration/Metadata与真实测试库的关键约束一致性结果。
+- 前后端能力闭环、必要测试命令/结果、真实联调阻塞、兼容与迁移注意事项。
+- 当前新Task与Memory是否真正进入模型上下文的来源快照，而不只是表里有数据。
+- 只推荐中文Conventional Commits提交命令，不执行任何Git写操作。
+```
+
+### 21.9 本轮规划的验证边界
+
+本轮重新核对了第21.1节列出的路由、HTTP/后台Runtime交接、Skill运行时限制与跨Session提交、retry FK以及Intent单槽模型。结果与前文记录的源码现状一致；没有新增真实模型/数据库运行证据，不重新计入前两轮通过的测试数量。
+
+Task/Memory表、ContextEnvelope、新管理UI与Prompt中的修复都是后续目标，本窗口没有创建任何业务Model、Migration、接口或前端功能。文档完成检查只验证追加范围、UTF-8、表格/代码块结构、引用路径/行号和Mermaid静态结构，不等于后续系统方案已经实现或经过E2E验收。
