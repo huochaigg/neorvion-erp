@@ -122,7 +122,14 @@ class MessageOut(BaseModel):
     agent_runs: list[AgentRunOut] = Field(default_factory=list)
     skill_runs: list[SkillRunSummaryOut] = Field(default_factory=list)
     intent_status: dict | None = Field(default=None, description="该轮意图识别摘要")
-    last_event_seq: int = Field(default=0, description="快照对应的事件水位，增量订阅应携带 after=该值")
+    last_event_seq: int = Field(
+        default=0,
+        description="服务端已产生的事件水位，不是客户端已应用游标",
+    )
+    snapshot_event_seq: int = Field(
+        default=0,
+        description="已写入 PostgreSQL 的答案前缀对应的事件序号；F5 后应使用该值作为 after",
+    )
     live: bool = Field(default=False, description="当前进程或租约证明执行者仍存活")
     interrupt_reason: str | None = Field(default=None, description="中断原因或 cancel_requested")
     can_retry: bool = Field(

@@ -3,6 +3,7 @@ import {
   composeVisibleMessages,
   originalUserForRetry,
   pendingUserMessage,
+  restoreSubscribeAfter,
   seedConversationWithUser,
   turnHasTerminalAssistant,
   turnHasUser,
@@ -214,5 +215,38 @@ describe('seedConversationWithUser', () => {
     const seeded = seedConversationWithUser(undefined, 9, pending);
     expect(seeded.id).toBe(9);
     expect(seeded.messages).toEqual([pending]);
+  });
+});
+
+describe('restoreSubscribeAfter', () => {
+  it('F5 用快照序号而不是服务端产生水位 last_event_seq', () => {
+    expect(restoreSubscribeAfter([], 12)).toBe(12);
+    expect(restoreSubscribeAfter([3, 5], 12)).toBe(12);
+    expect(restoreSubscribeAfter([20], 12)).toBe(20);
+    expect(restoreSubscribeAfter([], null)).toBe(0);
+  });
+
+  it('运行中草稿与快照序号一起进入可见助手消息', () => {
+    const visible = composeVisibleMessages({
+      messages: [
+        user(1, '分析售后'),
+        {
+          ...assistant(2, '已确认时间范围', 'RUNNING'),
+          last_event_seq: 40,
+          snapshot_event_seq: 12,
+        },
+      ],
+      pendingUser: null,
+      pendingFromIndex: 0,
+      showLiveAssistant: true,
+      draft: '已确认时间范围，正在汇总',
+      tools: [],
+      evidences: [],
+      analysisStatus: '',
+      agentRun: null,
+    });
+    expect(visible[1]?.content).toBe('已确认时间范围，正在汇总');
+    expect(visible[1]?.snapshot_event_seq).toBe(12);
+    expect(restoreSubscribeAfter([], visible[1]?.snapshot_event_seq)).toBe(12);
   });
 });

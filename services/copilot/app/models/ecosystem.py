@@ -131,6 +131,7 @@ class SkillVersion(TenantMixin, Base):
         ),
         UniqueConstraint("tenant_id", "skill_id", "version", name="uq_skill_version"),
         UniqueConstraint("tenant_id", "id", name="uq_skill_version_tenant"),
+        UniqueConstraint("tenant_id", "skill_id", "id", name="uq_skill_version_skill_id"),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     skill_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -234,6 +235,16 @@ class PendingSkillInvocation(TimestampMixin, TenantMixin, Base):
             ondelete="RESTRICT",
             name="fk_pending_skill_version",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "skill_id", "skill_version_id"],
+            [
+                "copilot_skill_versions.tenant_id",
+                "copilot_skill_versions.skill_id",
+                "copilot_skill_versions.id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_pending_skill_version_skill",
+        ),
         CheckConstraint(
             "status IN ('COLLECTING_INPUT','READY','CANCELLED','EXPIRED')",
             name="ck_pending_skill_status",
@@ -318,6 +329,16 @@ class SkillExecutionPlanStep(TimestampMixin, TenantMixin, Base):
             ["copilot_skill_versions.tenant_id", "copilot_skill_versions.id"],
             ondelete="RESTRICT",
             name="fk_skill_plan_step_version",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "skill_id", "skill_version_id"],
+            [
+                "copilot_skill_versions.tenant_id",
+                "copilot_skill_versions.skill_id",
+                "copilot_skill_versions.id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_skill_plan_step_version_skill",
         ),
         UniqueConstraint("tenant_id", "plan_id", "step_key", name="uq_skill_plan_step_key"),
         CheckConstraint(

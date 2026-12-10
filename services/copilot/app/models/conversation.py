@@ -75,6 +75,12 @@ class Message(TimestampMixin, TenantMixin, Base):
             ondelete="CASCADE",
             name="fk_copilot_messages_conversation_owner",
         ),
+        UniqueConstraint("tenant_id", "conversation_id", "id", name="uq_copilot_messages_conversation_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "retry_of_message_id"],
+            ["copilot_messages.tenant_id", "copilot_messages.id"],
+            name="fk_copilot_messages_retry_tenant",
+        ),
         UniqueConstraint(
             "tenant_id",
             "conversation_id",
@@ -102,6 +108,7 @@ class Message(TimestampMixin, TenantMixin, Base):
     client_request_id: Mapped[str] = mapped_column(String(64), nullable=False)
     request_id: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
     retry_of_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    snapshot_event_seq: Mapped[int] = mapped_column(nullable=False, server_default="0")
     protocol_data: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     error_code: Mapped[int | None] = mapped_column()
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -122,6 +129,16 @@ class ToolRun(TenantMixin, Base):
             ["copilot_messages.tenant_id", "copilot_messages.id"],
             ondelete="CASCADE",
             name="fk_copilot_tool_runs_message_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id", "message_id"],
+            [
+                "copilot_messages.tenant_id",
+                "copilot_messages.conversation_id",
+                "copilot_messages.id",
+            ],
+            ondelete="CASCADE",
+            name="fk_copilot_tool_runs_message_conversation",
         ),
         UniqueConstraint("tenant_id", "message_id", "tool_call_id", name="uq_copilot_tool_call"),
         Index("ix_copilot_tool_runs_message", "tenant_id", "message_id"),
@@ -162,6 +179,16 @@ class Evidence(TenantMixin, Base):
             ["copilot_messages.tenant_id", "copilot_messages.id"],
             ondelete="CASCADE",
             name="fk_copilot_evidences_message_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id", "message_id"],
+            [
+                "copilot_messages.tenant_id",
+                "copilot_messages.conversation_id",
+                "copilot_messages.id",
+            ],
+            ondelete="CASCADE",
+            name="fk_copilot_evidences_message_conversation",
         ),
         UniqueConstraint(
             "tenant_id", "message_id", "citation_id", name="uq_copilot_evidence_citation"

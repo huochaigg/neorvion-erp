@@ -368,6 +368,7 @@ export interface KnowledgeChatAskPayload {
   top_k?: number;
   rerank?: boolean;
   regenerate_of?: number | null;
+  client_request_id?: string;
 }
 
 export interface KnowledgeModelProfile {

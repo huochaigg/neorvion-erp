@@ -156,6 +156,12 @@ class ChatAskIn(BaseModel):
     top_k: int | None = Field(default=None, ge=1, le=20)
     rerank: bool = True
     regenerate_of: int | None = Field(default=None, description="重新生成时指向原助手消息 ID")
+    client_request_id: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=64,
+        description="客户端幂等 ID；自动重放必须复用，用户主动重新生成必须换新",
+    )
 
     @field_validator("strategy")
     @classmethod

@@ -88,6 +88,50 @@ class ConversationRepository:
             ).all()
         )
 
+    async def recent_completed_messages(
+        self,
+        conversation_id: int,
+        *,
+        before_id: int | None = None,
+        limit: int = 80,
+    ) -> list[Message]:
+        """有界历史窗口。调用方负责补齐 turn，不能在 SQL 里拆开 tool 协议。"""
+        filters = [
+            Message.tenant_id == self.tenant_id,
+            Message.user_id == self.user_id,
+            Message.conversation_id == conversation_id,
+            Message.status == MessageStatus.COMPLETED.value,
+        ]
+        if before_id is not None:
+            filters.append(Message.id < before_id)
+        rows = list(
+            (
+                await self.session.scalars(
+                    select(Message)
+                    .where(*filters)
+                    .order_by(Message.id.desc())
+                    .limit(max(4, limit))
+                )
+            ).all()
+        )
+        rows.reverse()
+        if rows and rows[0].role != "user":
+            extra = await self.session.scalar(
+                select(Message)
+                .where(
+                    Message.tenant_id == self.tenant_id,
+                    Message.user_id == self.user_id,
+                    Message.conversation_id == conversation_id,
+                    Message.status == MessageStatus.COMPLETED.value,
+                    Message.role == "user",
+                    Message.id < rows[0].id,
+                )
+                .order_by(Message.id.desc())
+            )
+            if extra is not None:
+                rows = [extra, *rows]
+        return rows
+
     async def tool_runs(self, conversation_id: int) -> list[ToolRun]:
         return list(
             (
@@ -293,7 +337,10 @@ class ConversationRepository:
         row.usage = usage
         row.lease_until = None
 
-    async def heartbeat_agent_run(self, run_id: int, *, event_seq: int = 0, progress: bool = False) -> None:
+    async def heartbeat_agent_run(self, run_id: int, *, event_seq: int = 0, progress: bool = False) -> bool:
+        """仅当前 Worker 且仍为 RUNNING 时可续租。返回 False 表示已失去所有权。"""
+        from app.services.chat_run import WORKER_INSTANCE_ID
+
         now = datetime.now(UTC)
         values: dict = {
             "heartbeat_at": now,
@@ -302,15 +349,17 @@ class ConversationRepository:
         }
         if progress:
             values["last_progress_at"] = now
-        await self.session.execute(
+        result = await self.session.execute(
             update(AgentRun)
             .where(
                 AgentRun.id == run_id,
                 AgentRun.tenant_id == self.tenant_id,
                 AgentRun.status == "RUNNING",
+                AgentRun.worker_instance_id == WORKER_INSTANCE_ID,
             )
             .values(**values)
         )
+        return bool(result.rowcount)
 
     async def record_model_event(self, run_id: int, event: str, data: dict) -> None:
         """保存逐次模型调用 Usage；Provider 缢失的 token 保持 null，费用仅使用有效定价快照估算。"""
@@ -506,6 +555,21 @@ class ConversationRepository:
         self.session.add(assistant)
         await self.session.flush()
         return assistant
+
+    async def save_answer_snapshot(self, message_id: int, content: str, event_seq: int) -> bool:
+        """运行中答案前缀与对应事件序号一起落库，供 F5 恢复。不每个 Token 都写。"""
+        result = await self.session.execute(
+            update(Message)
+            .where(
+                Message.id == message_id,
+                Message.tenant_id == self.tenant_id,
+                Message.user_id == self.user_id,
+                Message.status == MessageStatus.RUNNING.value,
+            )
+            .values(content=content, snapshot_event_seq=event_seq)
+        )
+        await self.session.commit()
+        return bool(result.rowcount)
 
     async def finish_message(
         self, message_id: int, *, content: str, status: str, protocol_data=None, error_code=None

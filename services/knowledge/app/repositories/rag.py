@@ -115,6 +115,72 @@ class ConversationRepository(BaseRepository):
         )
         return list((await self.session.scalars(stmt)).all())
 
+    async def history_window(
+        self,
+        conversation_id: int,
+        *,
+        exclude_id: int | None = None,
+        before_id: int | None = None,
+        limit: int,
+    ) -> list[Message]:
+        """数据库侧有界历史。只读 COMPLETED，不随会话无限增长。"""
+        from app.models.rag import MessageStatus
+
+        tenant_id = self.ensure_tenant()
+        filters = [
+            Message.tenant_id == tenant_id,
+            Message.conversation_id == conversation_id,
+            Message.status == MessageStatus.COMPLETED.value,
+        ]
+        if exclude_id is not None:
+            filters.append(Message.id != exclude_id)
+        if before_id is not None:
+            filters.append(Message.id < before_id)
+        stmt = select(Message).where(*filters).order_by(Message.id.desc()).limit(max(2, limit))
+        rows = list((await self.session.scalars(stmt)).all())
+        rows.reverse()
+        return rows
+
+    async def find_request(
+        self, conversation_id: int, client_request_id: str, role: str
+    ) -> Message | None:
+        tenant_id = self.ensure_tenant()
+        return await self.session.scalar(
+            select(Message).where(
+                Message.tenant_id == tenant_id,
+                Message.conversation_id == conversation_id,
+                Message.client_request_id == client_request_id,
+                Message.role == role,
+            )
+        )
+
+    async def lock_conversation(self, conversation_id: int, user_id: int) -> Conversation | None:
+        tenant_id = self.ensure_tenant()
+        return await self.session.scalar(
+            select(Conversation)
+            .where(
+                Conversation.tenant_id == tenant_id,
+                Conversation.id == conversation_id,
+                Conversation.created_by == user_id,
+                Conversation.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+
+    async def active_streaming(self, conversation_id: int) -> Message | None:
+        from app.models.rag import MessageStatus
+
+        tenant_id = self.ensure_tenant()
+        return await self.session.scalar(
+            select(Message)
+            .where(
+                Message.tenant_id == tenant_id,
+                Message.conversation_id == conversation_id,
+                Message.status == MessageStatus.STREAMING.value,
+            )
+            .order_by(Message.id.desc())
+        )
+
     async def list_citations(self, message_id: int) -> list[MessageCitation]:
         tenant_id = self.ensure_tenant()
         stmt = (

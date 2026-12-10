@@ -56,10 +56,6 @@ async def get_conversation(
     return ok(await service.get(conversation_id))
 
 
-@router.get(
-    "/{conversation_id}/messages/{message_id}/events",
-    summary="订阅已有 Chat Run 的 SSE（不创建新消息）",
-)
 def _sse_chunk_is_terminal(chunk: str) -> bool:
     text = chunk if chunk.startswith("event:") else f"\n{chunk}"
     return "\nevent: done\n" in f"\n{text}" or "\nevent: error\n" in f"\n{text}"
@@ -76,6 +72,10 @@ async def _followup_subscribe_snapshot(context: CopilotContext, conversation_id:
         await session.close()
 
 
+@router.get(
+    "/{conversation_id}/messages/{message_id}/events",
+    summary="订阅已有 Chat Run 的 SSE（不创建新消息）",
+)
 async def subscribe_conversation_message(
     conversation_id: int,
     message_id: int,

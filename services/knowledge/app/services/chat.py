@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -98,61 +99,29 @@ class ChatService:
         rerank: bool,
         disconnected,
         regenerate_of: int | None = None,
+        client_request_id: str | None = None,
     ) -> AsyncIterator[str]:
         """产出 SSE 文本。调用方不要在流式期间占用外层事务。"""
+        question_text = question.strip()
+        history_cutoff: int | None = None
+        current_user_id: int | None = None
         try:
-            conversation = await self.get_conversation(conversation_id)
+            conversation, assistant, question_text, history_cutoff, current_user_id, replay = (
+                await self._begin_turn(
+                    conversation_id,
+                    question_text,
+                    strategy=strategy,
+                    regenerate_of=regenerate_of,
+                    client_request_id=client_request_id,
+                )
+            )
         except AppError as exc:
             yield _sse("error", {"message": exc.message, "code": exc.code})
             return
-        question_text = question.strip()
-        if regenerate_of is not None:
-            original = await self.session.get(Message, regenerate_of)
-            if (
-                original is None
-                or original.tenant_id != self.context.tenant_id
-                or original.conversation_id != conversation.id
-                or original.role != MessageRole.ASSISTANT.value
-            ):
-                yield _sse("error", {"message": "原回答不存在或不可重新生成", "code": 40472})
-                return
-            history_rows = await self.conversations.list_messages(conversation.id)
-            prior_user = next(
-                (
-                    item
-                    for item in reversed(history_rows)
-                    if item.id < original.id and item.role == MessageRole.USER.value
-                ),
-                None,
-            )
-            if prior_user is not None:
-                question_text = prior_user.content.strip()
-        else:
-            self.session.add(
-                Message(
-                    tenant_id=self.context.tenant_id,
-                    conversation_id=conversation.id,
-                    role=MessageRole.USER.value,
-                    content=question_text,
-                    status=MessageStatus.COMPLETED.value,
-                    created_by=self.context.user_id,
-                )
-            )
-        assistant = Message(
-            tenant_id=self.context.tenant_id,
-            conversation_id=conversation.id,
-            role=MessageRole.ASSISTANT.value,
-            content="",
-            status=MessageStatus.STREAMING.value,
-            retrieval_strategy=strategy,
-            created_by=self.context.user_id,
-        )
-        self.session.add(assistant)
-        conversation.updated_at = datetime.now(UTC)
-        if conversation.title == "新对话":
-            conversation.title = question_text[:40]
-        await self.session.commit()
-        await self.session.refresh(assistant)
+        if replay is not None:
+            yield _sse("token", {"text": replay.content})
+            yield _sse("done", {"message_id": replay.id, "usage": replay.usage, "replayed": True})
+            return
         yield _sse("status", {"stage": "retrieving", "message_id": assistant.id})
 
         retrieval = RetrievalService(self.session, self.context)
@@ -200,7 +169,12 @@ class ChatService:
             return
 
         yield _sse("status", {"stage": "generating", "message_id": assistant.id})
-        history = await self._history_messages(conversation.id, exclude_id=assistant.id)
+        history = await self._history_messages(
+            conversation.id,
+            exclude_id=assistant.id,
+            before_id=history_cutoff,
+            exclude_user_id=current_user_id,
+        )
         prompt = self._build_messages(question_text, result.hits, history).messages
         chunks: list[str] = []
         usage = None
@@ -233,6 +207,104 @@ class ChatService:
         await self._complete_assistant(assistant.id, answer, result.hits, result.strategy, usage, latency)
         yield _sse("done", {"message_id": assistant.id, "usage": usage, "latency_ms": latency})
 
+    async def _begin_turn(
+        self,
+        conversation_id: int,
+        question_text: str,
+        *,
+        strategy: str,
+        regenerate_of: int | None,
+        client_request_id: str | None,
+    ) -> tuple[Conversation, Message, str, int | None, int | None, Message | None]:
+        """短事务锁定会话、处理幂等并写入占位消息。LLM 调用前必须 commit。"""
+        conversation = await self.conversations.lock_conversation(conversation_id, self.context.user_id)
+        if conversation is None:
+            raise AppError("会话不存在或不可访问", code=40470, status_code=404)
+        idempotency = (client_request_id or "").strip() or None
+        if idempotency:
+            existing_assistant = await self.conversations.find_request(
+                conversation.id, idempotency, MessageRole.ASSISTANT.value
+            )
+            if existing_assistant is not None:
+                existing_user = await self.conversations.find_request(
+                    conversation.id, idempotency, MessageRole.USER.value
+                )
+                if existing_user is not None and existing_user.content.strip() != question_text:
+                    raise AppError("同一幂等请求与原文冲突", code=40971, status_code=409)
+                await self.session.commit()
+                if existing_assistant.status == MessageStatus.COMPLETED.value:
+                    return conversation, existing_assistant, question_text, None, None, existing_assistant
+                if existing_assistant.status == MessageStatus.STREAMING.value:
+                    raise AppError("同一请求正在生成", code=40972, status_code=409)
+                raise AppError("该请求已终止，请使用新的 client_request_id", code=40973, status_code=409)
+        streaming = await self.conversations.active_streaming(conversation.id)
+        if streaming is not None:
+            age = datetime.now(UTC) - (streaming.created_at or datetime.now(UTC))
+            if age.total_seconds() < 120:
+                raise AppError("该会话已有生成任务", code=40970, status_code=409)
+            streaming.status = MessageStatus.FAILED.value
+            streaming.error_message = "生成中断，已收敛异常 STREAMING 状态"
+        history_cutoff: int | None = None
+        current_user_id: int | None = None
+        if regenerate_of is not None:
+            original = await self.session.get(Message, regenerate_of)
+            if (
+                original is None
+                or original.tenant_id != self.context.tenant_id
+                or original.conversation_id != conversation.id
+                or original.role != MessageRole.ASSISTANT.value
+            ):
+                raise AppError("原回答不存在或不可重新生成", code=40472, status_code=404)
+            history_cutoff = original.id
+            prior_user = await self.session.scalar(
+                select(Message)
+                .where(
+                    Message.tenant_id == self.context.tenant_id,
+                    Message.conversation_id == conversation.id,
+                    Message.role == MessageRole.USER.value,
+                    Message.id < original.id,
+                )
+                .order_by(Message.id.desc())
+            )
+            if prior_user is not None:
+                question_text = prior_user.content.strip()
+                current_user_id = prior_user.id
+        else:
+            user = Message(
+                tenant_id=self.context.tenant_id,
+                conversation_id=conversation.id,
+                role=MessageRole.USER.value,
+                content=question_text,
+                status=MessageStatus.COMPLETED.value,
+                created_by=self.context.user_id,
+                client_request_id=idempotency,
+            )
+            self.session.add(user)
+            await self.session.flush()
+            current_user_id = user.id
+        assistant = Message(
+            tenant_id=self.context.tenant_id,
+            conversation_id=conversation.id,
+            role=MessageRole.ASSISTANT.value,
+            content="",
+            status=MessageStatus.STREAMING.value,
+            retrieval_strategy=strategy,
+            created_by=self.context.user_id,
+            client_request_id=idempotency,
+            regenerate_of_message_id=regenerate_of,
+        )
+        self.session.add(assistant)
+        conversation.updated_at = datetime.now(UTC)
+        if conversation.title == "新对话":
+            conversation.title = question_text[:40]
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise AppError("重复请求或并发生成冲突", code=40971, status_code=409) from exc
+        await self.session.refresh(assistant)
+        return conversation, assistant, question_text, history_cutoff, current_user_id, None
+
     async def _refuse_text(self, knowledge_base_ids: list[int]) -> str:
         if not knowledge_base_ids:
             return _REFUSE
@@ -254,14 +326,26 @@ class ChatService:
             "若答案在其他知识库，请在问答页更换本会话绑定的知识库后再问。"
         )
 
-    async def _history_messages(self, conversation_id: int, *, exclude_id: int) -> list[Message]:
-        rows = await self.conversations.list_messages(conversation_id)
+    async def _history_messages(
+        self,
+        conversation_id: int,
+        *,
+        exclude_id: int,
+        before_id: int | None = None,
+        exclude_user_id: int | None = None,
+    ) -> list[Message]:
+        keep = settings.chat_history_turns * 2
+        rows = await self.conversations.history_window(
+            conversation_id,
+            exclude_id=exclude_id,
+            before_id=before_id,
+            limit=keep + 2,
+        )
         usable = [
             item
             for item in rows
-            if item.id != exclude_id and item.status == MessageStatus.COMPLETED.value
+            if item.id != exclude_id and (exclude_user_id is None or item.id != exclude_user_id)
         ]
-        keep = settings.chat_history_turns * 2
         return usable[-keep:]
 
     def _build_messages(

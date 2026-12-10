@@ -30,6 +30,42 @@ class SkillRuntimeLoader:
         self.context = context
 
     async def load(self, entry: SkillCatalogEntry, task: str) -> LoadedSkill:
+        """选择阶段只加载当前已发布版本。"""
+        return await self._load_version(
+            skill_id=entry.skill_id,
+            version_id=entry.version_id,
+            task=task,
+            require_current=True,
+        )
+
+    async def load_fixed_version(self, skill_id: int, version_id: int, task: str) -> LoadedSkill:
+        """后台重载预检钉住的版本；不再要求它仍是 current_version，但必须仍允许执行。"""
+        return await self._load_version(
+            skill_id=skill_id,
+            version_id=version_id,
+            task=task,
+            require_current=False,
+        )
+
+    async def _load_version(
+        self,
+        *,
+        skill_id: int,
+        version_id: int,
+        task: str,
+        require_current: bool,
+    ) -> LoadedSkill:
+        conditions = [
+            Skill.tenant_id == self.context.tenant_id,
+            Skill.id == skill_id,
+            SkillVersion.id == version_id,
+            Skill.enabled.is_(True),
+            Skill.approval_status == "APPROVED",
+            SkillVersion.approval_status == "APPROVED",
+            SkillVersion.risk_level == "READ_ONLY",
+        ]
+        if require_current:
+            conditions.append(SkillVersion.version == Skill.current_version)
         row = (
             await self.session.execute(
                 select(Skill, SkillVersion)
@@ -38,16 +74,7 @@ class SkillRuntimeLoader:
                     (SkillVersion.tenant_id == Skill.tenant_id)
                     & (SkillVersion.skill_id == Skill.id),
                 )
-                .where(
-                    Skill.tenant_id == self.context.tenant_id,
-                    Skill.id == entry.skill_id,
-                    SkillVersion.id == entry.version_id,
-                    SkillVersion.version == Skill.current_version,
-                    Skill.enabled.is_(True),
-                    Skill.approval_status == "APPROVED",
-                    SkillVersion.approval_status == "APPROVED",
-                    SkillVersion.risk_level == "READ_ONLY",
-                )
+                .where(*conditions)
             )
         ).first()
         if row is None:

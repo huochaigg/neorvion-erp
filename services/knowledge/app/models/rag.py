@@ -188,6 +188,22 @@ class Message(TimestampMixin, TenantMixin, Base):
             ondelete="CASCADE",
         ),
         Index("ix_messages_tenant_conversation", "tenant_id", "conversation_id"),
+        Index(
+            "ix_messages_history_window",
+            "tenant_id",
+            "conversation_id",
+            "status",
+            "id",
+        ),
+        Index(
+            "uq_messages_idempotency",
+            "tenant_id",
+            "conversation_id",
+            "client_request_id",
+            "role",
+            unique=True,
+            postgresql_where=text("client_request_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -205,6 +221,16 @@ class Message(TimestampMixin, TenantMixin, Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="端到端耗时毫秒")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    client_request_id: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        comment="客户端幂等 ID；同会话同角色冲突时拒绝",
+    )
+    regenerate_of_message_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        comment="重新生成所指向的原助手消息 ID，用作历史截止",
+    )
 
 
 class MessageCitation(TimestampMixin, TenantMixin, Base):

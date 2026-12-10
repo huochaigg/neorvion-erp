@@ -121,6 +121,7 @@ export function composeVisibleMessages(input: {
     intent_status: last?.status && last.status !== 'RUNNING' && last.status !== 'COMPLETED'
       ? null : input.intentStatus ?? last?.intent_status ?? null,
     last_event_seq: last?.last_event_seq,
+    snapshot_event_seq: last?.snapshot_event_seq,
     live: last?.live,
     interrupt_reason: last?.interrupt_reason,
     can_retry: last?.can_retry,
@@ -141,4 +142,15 @@ export function composeVisibleMessages(input: {
 export function visibleMessageKey(message: Message, index: number) {
   if (message.id > 0) return `msg-${message.id}`;
   return `live-${message.role}-${message.request_id || index}-${message.id}`;
+}
+
+export function restoreSubscribeAfter(
+  seenSeq: Iterable<number>,
+  snapshotEventSeq?: number | null,
+): number {
+  let applied = 0;
+  for (const value of seenSeq) {
+    if (value > applied) applied = value;
+  }
+  return Math.max(applied, snapshotEventSeq ?? 0);
 }

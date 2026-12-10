@@ -208,6 +208,7 @@ class ConversationService:
                             (int(getattr(run, "event_seq", 0) or 0) for run in orm_runs_by_message.get(item.id, [])),
                             default=0,
                         ),
+                        "snapshot_event_seq": int(getattr(item, "snapshot_event_seq", 0) or 0),
                         "live": live_map.get(item.id, False),
                         "interrupt_reason": next(
                             (

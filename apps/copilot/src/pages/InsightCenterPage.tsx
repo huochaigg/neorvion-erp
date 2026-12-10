@@ -28,7 +28,7 @@ export default function InsightCenterPage() {
   const action = useMutation({ mutationFn: ({ id, kind }: { id: number; kind: 'ack' | 'close' }) => kind === 'ack' ? acknowledgeInsight(id) : closeInsight(id), onSuccess: refresh });
   const read = useMutation({ mutationFn: readInsightNotification, onSuccess: refresh });
   const analyze = useMutation({ mutationFn: analyzeInsight, onSuccess: (value) => { setDetail(value); refresh(); }, onError: (error) => message.error(error instanceof Error ? error.message : 'AI 分析失败') });
-  const toChat = useMutation({ mutationFn: insightToChat, onSuccess: (value) => { setSelectedId(value.conversation_id); navigate('/chat', { state: { initialInput: value.initial_message } }); } });
+  const toChat = useMutation({ mutationFn: insightToChat, onSuccess: (value) => { setSelectedId(value.conversation_id); navigate(`/chat/${value.conversation_id}`, { state: { initialInput: value.initial_message } }); } });
   const toWorkflow = useMutation({ mutationFn: insightToWorkflow, onSuccess: (value) => { message.success(`工作流 #${value.workflow_id} 已创建`); navigate(`/tasks?tab=workflows`); }, onError: (error) => message.error(error instanceof Error ? error.message : '无法创建工作流') });
   const counts = dashboard.data?.severity ?? {};
   const rulesData = (rules.data as { items?: InsightRule[] } | undefined)?.items ?? [];

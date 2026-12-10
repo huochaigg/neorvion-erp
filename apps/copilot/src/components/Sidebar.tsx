@@ -86,7 +86,7 @@ export function Sidebar({
     onSuccess: (row) => {
       void query.invalidateQueries({ queryKey: ['tenant', tenantId, 'copilot-conversations'] });
       setSelectedId(row.id);
-      navigate('/chat');
+      navigate(`/chat/${row.id}`);
       onNavigate?.();
     },
   });
@@ -100,7 +100,7 @@ export function Sidebar({
 
   const openConversation = (id: number) => {
     setSelectedId(id);
-    if (location.pathname !== '/chat') navigate('/chat');
+    if (location.pathname !== `/chat/${id}`) navigate(`/chat/${id}`);
     onNavigate?.();
   };
 

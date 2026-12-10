@@ -67,8 +67,11 @@ class ChatLiveRun:
     log: list[tuple[int, str, dict]] = field(default_factory=list)
     waiters: list[asyncio.Queue] = field(default_factory=list)
     task: asyncio.Task | None = None
+    heartbeat_task: asyncio.Task | None = None
     closed: bool = False
     last_progress_at: float = field(default_factory=time.monotonic)
+    execution_generation: int = 1
+    phase: str = "preparing"
 
     async def cancel_requested(self) -> bool:
         return self.cancel.is_set()
@@ -79,6 +82,10 @@ class ChatLiveRun:
         payload["event_id"] = self.seq
         payload["sequence"] = self.seq
         payload["run_id"] = self.message_id
+        payload.setdefault("message_id", self.message_id)
+        payload.setdefault("conversation_id", self.conversation_id)
+        payload.setdefault("request_id", self.request_id)
+        payload["execution_generation"] = self.execution_generation
         item = (self.seq, event, payload)
         self.log.append(item)
         if len(self.log) > settings.chat_event_log_max:
@@ -94,6 +101,8 @@ class ChatLiveRun:
 
     def close(self) -> None:
         self.closed = True
+        if self.heartbeat_task is not None and not self.heartbeat_task.done():
+            self.heartbeat_task.cancel()
         for waiter in list(self.waiters):
             try:
                 waiter.put_nowait(None)
@@ -137,6 +146,8 @@ async def touch_lease(run: ChatLiveRun, agent_run_id: int | None = None) -> None
             "request_id": run.request_id,
             "seq": run.seq,
             "agent_run_id": agent_run_id,
+            "execution_generation": run.execution_generation,
+            "phase": run.phase,
             "heartbeat_at": datetime.now(UTC).isoformat(),
         }
     )
@@ -274,6 +285,16 @@ async def subscribe(
         return
 
     replayed, last_id = await replay_redis_events(tenant_id, message_id, after)
+    if after > 0 and replayed and replayed[0][0] > after + 1:
+        gap = {
+            "sequence": after,
+            "run_id": message_id,
+            "message_id": message_id,
+            "after": after,
+            "available_from": replayed[0][0],
+            "reason": "redis_stream_trimmed",
+        }
+        yield after, "replay_gap", gap
     for seq, event, data in replayed:
         last_seq = seq
         yield seq, event, data
@@ -368,27 +389,13 @@ class ChatRunAuth:
     user_message: str
 
 
-async def start_persistent_run(
-    *,
-    turn: Any,
-    auth: ChatRunAuth,
-    reservation: Any | None = None,
-    skill_session: Any | None = None,
-    skip_intent: bool = False,
-    intent_resolution: Any | None = None,
-    bound_runtime: Any | None = None,
-    workflow: Any | None = None,
-) -> ChatLiveRun:
-    """在独立租户会话中执行 Intent/Skill/Graph；与当前 HTTP 生成器解耦。"""
+async def ensure_live_run(turn: Any, auth: ChatRunAuth, *, generation: int = 1) -> ChatLiveRun:
+    """预检开始前登记 Hub 与租约，避免 Intent/Skill 窗口被当成无 Run 孤儿。"""
     async with _start_lock:
         existing = hub.get(auth.context.tenant_id, turn.message_id)
         if existing is not None and hub.is_live(auth.context.tenant_id, turn.message_id):
             return existing
-        if (
-            existing is not None
-            and existing.closed
-            and existing.request_id == turn.request_id
-        ):
+        if existing is not None and existing.closed and existing.request_id == turn.request_id:
             return existing
         if existing is not None:
             hub.drop(auth.context.tenant_id, turn.message_id)
@@ -398,43 +405,95 @@ async def start_persistent_run(
             conversation_id=turn.conversation_id,
             message_id=turn.message_id,
             request_id=turn.request_id,
+            execution_generation=generation,
+            phase="preparing",
         )
         hub.register(live)
+        live.heartbeat_task = asyncio.create_task(
+            _preparing_heartbeat(live),
+            name=f"chat-preflight-{turn.message_id}",
+        )
+        await touch_lease(live)
         logger.info(
-            "RUN_STARTED tenant_id=%s message_id=%s request_id=%s instance=%s",
+            "RUN_PREPARING tenant_id=%s message_id=%s request_id=%s instance=%s generation=%s",
             live.tenant_id,
             live.message_id,
             turn.request_id,
             WORKER_INSTANCE_ID,
+            live.execution_generation,
+        )
+        return live
+
+
+async def _preparing_heartbeat(live: ChatLiveRun) -> None:
+    """预检阶段不依赖模型事件。进程被断点暂停时本协程也会停，不能覆盖生产租约。"""
+    try:
+        while not live.closed and live.phase == "preparing":
+            await touch_lease(live)
+            await asyncio.sleep(max(1.0, settings.chat_heartbeat_seconds))
+    except asyncio.CancelledError:
+        return
+
+
+async def start_persistent_run(
+    *,
+    turn: Any,
+    auth: ChatRunAuth,
+    reservation: Any | None = None,
+    prepared_context: Any | None = None,
+    skip_intent: bool = False,
+    intent_resolution: Any | None = None,
+    workflow: Any | None = None,
+    live: ChatLiveRun | None = None,
+) -> ChatLiveRun:
+    """在独立租户会话中执行 Intent/Skill/Graph；测试也必须重建 Runtime，不得传原 HTTP Runtime。"""
+    async with _start_lock:
+        current = live or hub.get(auth.context.tenant_id, turn.message_id)
+        if current is None or current.closed:
+            current = ChatLiveRun(
+                tenant_id=auth.context.tenant_id,
+                user_id=auth.context.user_id,
+                conversation_id=turn.conversation_id,
+                message_id=turn.message_id,
+                request_id=turn.request_id,
+                execution_generation=getattr(prepared_context, "execution_generation", 1) or 1,
+            )
+            hub.register(current)
+        current.phase = "running"
+        logger.info(
+            "RUN_STARTED tenant_id=%s message_id=%s request_id=%s instance=%s generation=%s",
+            current.tenant_id,
+            current.message_id,
+            turn.request_id,
+            WORKER_INSTANCE_ID,
+            current.execution_generation,
         )
         if settings.is_test:
             await _execute(
-                live,
+                current,
                 turn,
                 auth,
                 reservation,
-                skill_session,
+                prepared_context,
                 skip_intent,
                 intent_resolution,
-                bound_runtime,
                 workflow,
             )
         else:
-            live.task = asyncio.create_task(
+            current.task = asyncio.create_task(
                 _execute(
-                    live,
+                    current,
                     turn,
                     auth,
                     reservation,
-                    skill_session,
+                    prepared_context,
                     skip_intent,
                     intent_resolution,
-                    None,
                     workflow,
                 ),
                 name=f"chat-run-{turn.message_id}",
             )
-        return live
+        return current
 
 
 async def _execute(
@@ -442,16 +501,18 @@ async def _execute(
     turn: Any,
     auth: ChatRunAuth,
     reservation: Any | None,
-    prepared_skill: Any | None = None,
+    prepared_context: Any | None = None,
     skip_intent: bool = False,
     intent_resolution: Any | None = None,
-    bound_runtime: Any | None = None,
     workflow: Any | None = None,
 ) -> None:
     from app.api.deps import get_workflow
     from app.api.v1.chat import McpGateway, _active_skill, _prepare_with_intent, _runtime_from_auth
     from app.core.exceptions import AppError
+    from app.execution.context import PreparedExecutionContext, apply_constraint_intersection
+    from app.execution.reload import reload_prepared_skill
     from app.intent.integration import IntentClarification, apply_resolution_to_runtime
+    from app.intent.schemas import IntentResolution
     from app.services.persistent_chat import PersistentChatService
     from app.services.quotas import enforce_runtime_governance, usage_tokens
     from app.skills.pending import PendingSkillPrompt
@@ -459,6 +520,13 @@ async def _execute(
     session = open_run_session(auth.context.tenant_id)
     completed = False
     quota_released = reservation is None
+    prepared = (
+        prepared_context
+        if isinstance(prepared_context, PreparedExecutionContext)
+        else PreparedExecutionContext.model_validate(prepared_context)
+        if prepared_context is not None
+        else None
+    )
 
     async def _quota(action: str, usage: Any | None = None) -> None:
         nonlocal quota_released
@@ -505,7 +573,7 @@ async def _execute(
             allowed_tools=governance.allowed_tools,
             request_id=auth.request_id,
         )
-        runtime = bound_runtime or _runtime_from_auth(
+        runtime = _runtime_from_auth(
             auth,
             session,
             conversation_id=turn.conversation_id,
@@ -513,8 +581,24 @@ async def _execute(
             governance=governance,
             mcp_gateway=mcp_gateway,
         )
-        skill_session = prepared_skill
-        if skip_intent and intent_resolution is not None:
+        logger.info(
+            "RUNTIME_REBUILT tenant_id=%s message_id=%s request_id=%s %s",
+            live.tenant_id,
+            live.message_id,
+            turn.request_id,
+            prepared.diagnostic_log() if prepared is not None else {"prepared": False},
+        )
+        skill_session = None
+        if prepared is not None and prepared.skip_intent:
+            skip_intent = True
+            if prepared.intent_resolution:
+                intent_resolution = IntentResolution.model_validate(prepared.intent_resolution)
+            apply_constraint_intersection(runtime, prepared)
+            if intent_resolution is not None:
+                apply_resolution_to_runtime(runtime, intent_resolution)
+            skill_session = await reload_prepared_skill(session, auth.context, prepared, runtime)
+            apply_constraint_intersection(runtime, prepared)
+        elif skip_intent and intent_resolution is not None:
             apply_resolution_to_runtime(runtime, intent_resolution)
         if turn.duplicate_answer is None and not skip_intent:
             skill_session, intent_resolution = await _prepare_with_intent(
@@ -578,7 +662,34 @@ async def _execute(
             completed = True
             await _quota("release")
             return
-        last_beat = 0.0
+        live.phase = "running"
+        answer_prefix: list[str] = []
+        last_snapshot = 0.0
+
+        async def owned_heartbeat() -> None:
+            try:
+                while not live.closed:
+                    owned = True
+                    if runtime.agent_run_id:
+                        owned = await service.repo.heartbeat_agent_run(
+                            int(runtime.agent_run_id),
+                            event_seq=live.seq,
+                            progress=False,
+                        )
+                        await session.commit()
+                    if not owned:
+                        live.cancel.set()
+                        return
+                    await touch_lease(live, int(runtime.agent_run_id) if runtime.agent_run_id else None)
+                    await asyncio.sleep(max(1.0, settings.chat_heartbeat_seconds))
+            except asyncio.CancelledError:
+                return
+            except Exception:
+                logger.warning("execution heartbeat failed message_id=%s", live.message_id, exc_info=True)
+
+        if live.heartbeat_task is not None and not live.heartbeat_task.done():
+            live.heartbeat_task.cancel()
+        live.heartbeat_task = asyncio.create_task(owned_heartbeat(), name=f"chat-heartbeat-{live.message_id}")
         async for event in service.events(turn, runtime, cancel_requested, _active_skill(skill_session)):
             name = str(event.get("event") or "message")
             data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -586,17 +697,12 @@ async def _execute(
             await append_event_stream(live, seq, name, data)
             if await cancel_flag_raised(live.tenant_id, live.message_id):
                 live.cancel.set()
-            now = time.monotonic()
-            if now - last_beat >= settings.chat_heartbeat_seconds:
-                last_beat = now
-                if runtime.agent_run_id:
-                    await service.repo.heartbeat_agent_run(
-                        int(runtime.agent_run_id),
-                        event_seq=seq,
-                        progress=name not in {"ping", "heartbeat"},
-                    )
-                    await session.commit()
-                await touch_lease(live, int(runtime.agent_run_id) if runtime.agent_run_id else None)
+            if name == "message" and data.get("delta"):
+                answer_prefix.append(str(data.get("delta") or ""))
+                now = time.monotonic()
+                if now - last_snapshot >= max(2.0, settings.chat_heartbeat_seconds):
+                    last_snapshot = now
+                    await service.save_answer_snapshot(turn, "".join(answer_prefix), seq)
             if name == "done":
                 completed = True
                 await _quota("settle", data.get("usage"))

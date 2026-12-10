@@ -24,6 +24,7 @@ function TenantWorkspace() {
     <Routes>
       <Route element={<WorkbenchLayout key={epoch} />}>
         <Route path="/chat" element={<CopilotPage />} />
+        <Route path="/chat/:conversationId" element={<CopilotPage />} />
         <Route
           path="/tasks"
           element={

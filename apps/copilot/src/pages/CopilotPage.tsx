@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Skeleton } from 'antd';
 import { AlertCircle, RotateCcw, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cancelChatRun, streamChat, subscribeChatRun } from '@/api/chat';
 import { discoverRunnableSkills } from '@/api/ecosystem';
 import { createConversation, getConversation } from '@/api/conversations';
@@ -15,6 +15,7 @@ import {
   composeVisibleMessages,
   originalUserForRetry,
   pendingUserMessage,
+  restoreSubscribeAfter,
   seedConversationWithUser,
   turnHasTerminalAssistant,
   visibleMessageKey,
@@ -43,12 +44,15 @@ function requestId() {
 
 export function CopilotPage() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const params = useParams();
   const query = useQueryClient();
   const tenantId = useCopilotStore((s) => s.tenantId);
   const controller = useCopilotStore((s) => s.controller);
   const setController = useCopilotStore((s) => s.setController);
   const selected = useCopilotStore((s) => s.selectedId);
   const setSelected = useCopilotStore((s) => s.setSelectedId);
+  const routeConversationId = params.conversationId ? Number(params.conversationId) : null;
   const [input, setInput] = useState(
     () => String((location.state as { initialInput?: string } | null)?.initialInput ?? ''),
   );
@@ -92,11 +96,24 @@ export function CopilotPage() {
     pendingConversationRef.current = pendingConversationId;
   }, [selected, pendingConversationId]);
 
+  useEffect(() => {
+    if (routeConversationId && Number.isFinite(routeConversationId) && routeConversationId !== selected) {
+      setSelected(routeConversationId);
+    }
+  }, [routeConversationId, selected, setSelected]);
+
+  useEffect(() => {
+    if (selected != null && location.pathname !== `/chat/${selected}`) {
+      navigate(`/chat/${selected}`, { replace: location.pathname === '/chat' });
+    }
+  }, [location.pathname, navigate, selected]);
+
   const create = useMutation({
     mutationFn: () => createConversation(),
     onSuccess: (row) => {
       void query.invalidateQueries({ queryKey: ['tenant', tenantId, 'copilot-conversations'] });
       setSelected(row.id);
+      navigate(`/chat/${row.id}`);
     },
   });
   const detail = useQuery({
@@ -196,7 +213,7 @@ export function CopilotPage() {
         subscribeChatRun({
           conversationId: selected,
           messageId: live.id,
-          after: live.last_event_seq ?? 0,
+          after: restoreSubscribeAfter(seenSeqRef.current, live.snapshot_event_seq),
           signal,
           onEvent: (event) => {
             queue.push(event);
@@ -294,6 +311,10 @@ export function CopilotPage() {
     const messageId = Number(data.message_id ?? 0);
     if (messageId > 0) liveMessageIdRef.current = messageId;
     if (item.event === 'run_status') return;
+    if (item.event === 'replay_gap') {
+      setAnalysisStatus('部分实时事件已过期，已按当前答案快照继续');
+      return;
+    }
     if (!isHeartbeatEvent(item.event) && !isTerminalSseEvent(item.event)) {
       lastProgressRef.current = Date.now();
       setConnection('CONNECTED');

@@ -33,6 +33,7 @@ export interface Message {
   analysis_status?: string
   intent_status?: IntentStatus | null
   last_event_seq?: number
+  snapshot_event_seq?: number
   live?: boolean
   interrupt_reason?: string | null
   can_retry?: boolean

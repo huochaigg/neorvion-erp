@@ -4176,3 +4176,55 @@ C. Context Builder接入与冲突规则
 本轮重新核对了第21.1节列出的路由、HTTP/后台Runtime交接、Skill运行时限制与跨Session提交、retry FK以及Intent单槽模型。结果与前文记录的源码现状一致；没有新增真实模型/数据库运行证据，不重新计入前两轮通过的测试数量。
 
 Task/Memory表、ContextEnvelope、新管理UI与Prompt中的修复都是后续目标，本窗口没有创建任何业务Model、Migration、接口或前端功能。文档完成检查只验证追加范围、UTF-8、表格/代码块结构、引用路径/行号和Mermaid静态结构，不等于后续系统方案已经实现或经过E2E验收。
+
+## 22. V16 实施状态（2026-12-10）
+
+本节**只追加**，不改写第 1～21 节原文。第 14 节记录的 R01～R14 仍是审查当时的缺陷；下面说明 V16 **源码层**修了什么。IMPLEMENTED 不等于生产验收。完整实现说明见 `docs/copilot/v16-execution-reliability.md`。
+
+未做、明确留给后续版本：业务 Task 表与 TaskResolver（V17）、Context Envelope / 完整 Token Budget / Query Rewrite（V18）、长期记忆与跨服务共享记忆（V19～V21）、普通 Chat 的 PostgresSaver、Redis 聊天缓存、临时会话 UI、Agent/Skill/Tool/IAM 重写。
+
+### 22.1 审查缺陷对照
+
+| 编号 | 审查时状态 | V16 源码处理 | 实现状态 | 验证状态 |
+|---|---|---|---|---|
+| R13 | `chat.py:482` 仅测试传入 `bound_runtime` | 删除该参数；HTTP 捕获 `PreparedExecutionContext`；测试与生产都走后台重建 | IMPLEMENTED | 单元：签名与约束求交；真实 HTTP→后台 Skill 落库 UNVERIFIED |
+| R14 | `ChatSkillSession.row` 绑 HTTP Session | 后台独立 Session，按 ID 重载 SkillRun/Plan 再写终态 | IMPLEMENTED | 源码 + 单元；Postgres 终态 UNVERIFIED |
+| R01 | events 装饰器在 `_sse_chunk_is_terminal` | 装饰器在 `subscribe_conversation_message`；不再要 `chunk` | IMPLEMENTED | FastAPI 路由与 TestClient GET；浏览器 E2E UNVERIFIED |
+| R04 | F5 用 `last_event_seq`，运行中正文不落库 | `snapshot_event_seq` + 周期性快照；前端 `restoreSubscribeAfter` | IMPLEMENTED | 前端单元；真实刷新联调 UNVERIFIED |
+| R05 | 无 Run 只看年龄 | 预检 `ensure_live_run` 登记 Hub+Lease；reconcile 先查租约 | IMPLEMENTED | 单元 mock lease；多 Worker UNVERIFIED |
+| R06 | 心跳挂 Graph 事件 | 独立心跳协程；断点同进程 Hub 保活，生产仍超时 | PARTIAL | 单元生命周期；进程崩溃/断点 UNVERIFIED |
+| R02 | retry FK ORM 与迁移不一致 | ORM 补 `tenant_id, retry_of_message_id` 复合 FK（对应既有 0019） | IMPLEMENTED | 静态模型；Metadata=迁移库 UNVERIFIED |
+| R10 | ToolRun/Evidence/Pending 复合归属缺口 | 增量迁移 `20261210_0020` 复合 FK + 脏数据审计 SQL，不自动删 | IMPLEMENTED | 迁移源码；真实 upgrade UNVERIFIED |
+| R07 | 历史 tool/知识进入 Prompt 未重验 | `historical_observation` 包装；失权 Knowledge 按 turn 裁剪并保持 tool 成对 | IMPLEMENTED | 单元 sanitize；真实鉴权变化 UNVERIFIED |
+| R03 | 历史工具事实污染新任务 | 程序层标记历史观察，要求重新查询；不引入 Task 表 | PARTIAL | 历史包装已测；任务隔离仍靠现有 Pending/售后路径 |
+| R08 | Knowledge 重生成读未来 | `history_cutoff = regenerate_of`，SQL `id < cutoff` | IMPLEMENTED | 服务层单测；HTTP 重生成 E2E UNVERIFIED |
+| R09 | Knowledge 无幂等/并发锁 | `client_request_id`、会话 `FOR UPDATE`、活跃 STREAMING 拒绝 | IMPLEMENTED | 服务层单测；真实并发 UNVERIFIED |
+| R11 | Token 预算非硬上限 | 只保证完整 turn 不被拆；无 tokenizer | PARTIAL | 正确性边界；完整 Budget=V18 |
+| R12 | 售后与 V15 抢 IntentContext | `save_resolution` 保留已确认 `origin_task`；默认 `intent_v15_mode=DISABLED` | PARTIAL | 源码守卫；ENABLED 真路径 UNVERIFIED |
+
+### 22.2 当前调用链（V16 之后）
+
+```mermaid
+flowchart TD
+    HTTP["chat_stream HTTP"] --> Live["ensure_live_run Hub+Lease"]
+    Live --> Prep["_prepare_with_intent"]
+    Prep --> Capture["PreparedExecutionContext.capture"]
+    Capture --> Start["start_persistent_run 无 bound_runtime"]
+    Start --> BG["open_run_session 独立 Session"]
+    BG --> Rebuild["rebuild Runtime + reload Skill by ID"]
+    Rebuild --> Graph["PersistentChatService.events"]
+    Graph --> Snap["content + snapshot_event_seq"]
+    Graph --> Final["同一 Session 写 Message/Run/Skill 终态"]
+    SSE["GET .../events → subscribe_conversation_message"] --> Cursor["after = 客户端已应用 或 snapshot_event_seq"]
+    Cursor --> Replay["Redis Stream 缺口则 replay_gap"]
+```
+
+审查原文里的 `chat.py:482 bound_runtime`、`conversations.py:59` 绑错函数，**以本节对照表为准**；不要把第 14 节行号当成 2026-12-10 之后仍存在的代码。
+
+### 22.3 本轮测试与阻塞
+
+- Copilot pytest：260 passed，16 skipped（含 Postgres 集成在无隔离库时 skip）。
+- Knowledge pytest：160 passed。
+- 前端：Copilot 89、Knowledge 22、Shell 33。
+- 未执行：Alembic upgrade、浏览器 E2E、多 Worker、真实模型/ERP/IAM 联调、生产迁移。
+- 不得把 skipped Postgres 或 mock 单测计为生产验收。

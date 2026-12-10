@@ -13,6 +13,7 @@
 | [0008](0008-hardcoded-conversation-routing.md) | 待优化 | 对话选路里的写死短语：`AgentRouter`「无法出库」特例，以及意图 / Skill / 补参上的同类判断 |
 | [0009](0009-task-interruption-and-intent-clarification.md) | 已补充修复（待本地服务复测） | 售后问题误选库存 Skill 并创建错误 Pending；时间补参、任务终态与 SSE 恢复边界（[解决方案](../solutions/0009-task-interruption-and-intent-clarification.md)） |
 | [0011](0011-pending-context-isolation-and-capability-matching.md) | 源码修复，待真实服务验收 | 售后时间补参、过期任务隔离与集合查询能力（[解决方案](../solutions/0011-pending-context-isolation-and-capability-matching.md)） |
+| [0012](0012-execution-context-memory-architecture.md) | 源码修复，待真实服务验收 | V16 执行上下文交接、Session 边界、SSE 恢复与 Knowledge 会话正确性（[版本文档](../v16-execution-reliability.md)） |
 | [性能](copilot-chat-performance-investigation.md) | 已修复（待真机确认死循环） | 流式 `# ` 标题使 Markdown 解析死循环；另有 token 全量重渲染与 smooth 滚动 |
 
 ## V15 意图与能力匹配

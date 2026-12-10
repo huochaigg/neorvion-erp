@@ -165,6 +165,7 @@ export function ChatPage() {
         strategy: 'HYBRID',
         rerank: true,
         regenerate_of: regenerateOf,
+        client_request_id: crypto.randomUUID().replaceAll('-', ''),
       }, (event, data) => {
         const payload = asRecord(data);
         if (event === 'token' && typeof payload.text === 'string') {

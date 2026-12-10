@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import cast
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,7 +78,7 @@ class PersistentChatService:
                     conversation_id, content, client_request_id, request_id, retry_of_message_id
                 )
             else:
-                history = self._build_history(await self.repo.messages(conversation_id))
+                history = await self._history_for_prompt(conversation_id)
                 _, assistant = await self.repo.begin_turn(
                     conversation_id, content, client_request_id, request_id
                 )
@@ -147,9 +146,7 @@ class PersistentChatService:
         question = user.content
         if content.strip() != question.strip():
             raise AppError("重新发送必须使用原始用户消息", code=40984, status_code=409)
-        history = self._build_history([
-            row for row in await self.repo.messages(conversation_id) if row.id < source.id
-        ])
+        history = await self._history_for_prompt(conversation_id, before_id=source.id)
         if not history or history[-1].get("role") != "user" or history[-1].get("content") != question:
             history.append({"role": "user", "content": question})
         assistant = await self.repo.begin_retry_assistant(
@@ -181,6 +178,12 @@ class PersistentChatService:
         await self.session.commit()
         return written
 
+    async def save_answer_snapshot(self, turn: PersistentTurn, content: str, event_seq: int) -> None:
+        try:
+            await self.repo.save_answer_snapshot(turn.message_id, content, event_seq)
+        except Exception:
+            return
+
     async def still_running(self, turn: PersistentTurn) -> bool:
         """异步意图/Skill 预检结束后读取数据库权威终态。"""
         message = await self.repo.get_owned_message(turn.conversation_id, turn.message_id)
@@ -189,25 +192,33 @@ class PersistentChatService:
         await self.session.refresh(message)
         return message.status == MessageStatus.RUNNING.value
 
+    async def _history_for_prompt(
+        self, conversation_id: int, *, before_id: int | None = None
+    ) -> list[ModelMessage]:
+        rows = await self.repo.recent_completed_messages(conversation_id, before_id=before_id)
+        knowledge_ids = {
+            item.message_id
+            for item in await self.repo.evidences(conversation_id)
+            if item.source_type == "KNOWLEDGE" and (before_id is None or item.message_id < before_id)
+        }
+        return self._build_history(rows, knowledge_message_ids=knowledge_ids)
+
     @staticmethod
-    def _build_history(rows) -> list[ModelMessage]:
+    def _build_history(rows, *, knowledge_message_ids: set[int] | None = None) -> list[ModelMessage]:
         """按完整 turn 从最近向前裁剪；用保守估算控制 Token 且不拆工具协议。"""
+        from app.services.history_context import sanitize_history
+
+        messages, _trace = sanitize_history(rows, knowledge_message_ids=knowledge_message_ids)
         turns: list[list[ModelMessage]] = []
         pending: list[ModelMessage] = []
-        for row in rows:
-            if row.status != MessageStatus.COMPLETED.value:
-                continue
-            if row.role == "user":
-                if len(pending) > 1:
+        for item in messages:
+            if item.get("role") == "user":
+                if pending:
                     turns.append(pending)
-                pending = [{"role": "user", "content": row.content}]
-            elif pending:
-                protocol = row.protocol_data
-                if protocol:
-                    pending.extend(cast(list[ModelMessage], protocol))
-                else:
-                    pending.append({"role": "assistant", "content": row.content})
-        if len(pending) > 1:
+                pending = [item]
+            else:
+                pending.append(item)
+        if pending:
             turns.append(pending)
         selected: list[list[ModelMessage]] = []
         used = 0

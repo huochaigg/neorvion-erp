@@ -155,6 +155,7 @@ async def ask(
             rerank=payload.rerank,
             disconnected=request.is_disconnected,
             regenerate_of=payload.regenerate_of,
+            client_request_id=payload.client_request_id,
         ):
             yield chunk
 

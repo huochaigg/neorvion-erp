@@ -29,7 +29,8 @@ from app.schemas.chat import ChatRequest, ChatResponse, TokenUsageOut
 from app.schemas.common import ApiResponse, ok
 from app.services.action_proposals import ActionProposalService
 from app.services.chat import ChatService
-from app.services.chat_run import ChatRunAuth, start_persistent_run, subscribe
+from app.execution.context import capture_prepared_context
+from app.services.chat_run import ChatRunAuth, ensure_live_run, start_persistent_run, subscribe
 from app.services.persistent_chat import PersistentChatService
 from app.services.quotas import (
     RuntimeGovernance,
@@ -406,6 +407,7 @@ async def chat_stream(
                     await reservation.release()
                     quota_released = True
                 else:
+                    live = await ensure_live_run(turn, auth)
                     runtime = _runtime(
                         request,
                         context,
@@ -431,6 +433,7 @@ async def chat_stream(
                     if not await _preflight_active(service, turn, context):
                         from app.services.conversations import ConversationService
 
+                        live.close()
                         snapshot = await ConversationService(cast(AsyncSession, db), context).prepare_subscribe(
                             turn.conversation_id, turn.message_id
                         )
@@ -450,6 +453,7 @@ async def chat_stream(
                             },
                         )
                     if isinstance(skill_session, (PendingSkillPrompt, IntentClarification)):
+                        live.close()
                         if not await service.complete_without_run(turn, skill_session.answer, runtime):
                             await _preflight_active(service, turn, context)
                             from app.services.conversations import ConversationService
@@ -479,15 +483,25 @@ async def chat_stream(
                         yield _sse("message", ids | {"delta": skill_session.answer})
                         yield _sse("done", ids | {"answer": skill_session.answer})
                         return
+                    prepared = capture_prepared_context(
+                        turn=turn,
+                        auth=auth,
+                        runtime=runtime,
+                        skill_session=_active_skill(skill_session),
+                        intent_resolution=intent_resolution,
+                        original_message=payload.message or "",
+                        skip_intent=True,
+                    )
+                    logger.info("PREPARED_CONTEXT %s", prepared.diagnostic_log())
                     await start_persistent_run(
                         turn=turn,
                         auth=auth,
                         reservation=reservation,
-                        skill_session=_active_skill(skill_session),
+                        prepared_context=prepared,
                         skip_intent=True,
                         intent_resolution=intent_resolution,
-                        bound_runtime=runtime if settings.is_test else None,
                         workflow=workflow,
+                        live=live,
                     )
                     quota_released = True
                 saw_terminal = False

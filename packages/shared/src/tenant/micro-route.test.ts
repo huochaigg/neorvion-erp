@@ -4,6 +4,7 @@ import { safeHostPathAfterTenantChange, sanitizeMicroHrefAfterTenantChange } fro
 
 const knowledge = { name: 'knowledge', basename: '/knowledge', defaultPath: '/workbench' };
 const erp = { name: 'erp', basename: '/erp', defaultPath: '/dashboard' };
+const copilot = { name: 'copilot', basename: '/copilot', defaultPath: '/chat' };
 
 describe('sanitizeMicroHrefAfterTenantChange', () => {
   it('Knowledge 详情页回到列表，列表保留', () => {
@@ -38,8 +39,9 @@ describe('sanitizeMicroHrefAfterTenantChange', () => {
 
 describe('safeHostPathAfterTenantChange', () => {
   it('当前正在看不安全路由时返回模块首页', () => {
-    assert.equal(safeHostPathAfterTenantChange('/knowledge/bases/2', [knowledge, erp]), '/knowledge/workbench');
-    assert.equal(safeHostPathAfterTenantChange('/erp/orders/9', [knowledge, erp]), '/erp/orders/list');
+    assert.equal(safeHostPathAfterTenantChange('/knowledge/bases/2', [knowledge, erp, copilot]), '/knowledge/workbench');
+    assert.equal(safeHostPathAfterTenantChange('/erp/orders/9', [knowledge, erp, copilot]), '/erp/orders/list');
+    assert.equal(safeHostPathAfterTenantChange('/copilot/chat/18', [knowledge, erp, copilot]), '/copilot/chat');
   });
 
   it('工作台或列表不改', () => {

@@ -91,6 +91,8 @@ async def settle_running_message(
         )
     )
     if run is None:
+        if hub.is_live(message.tenant_id, message.id) or await lease_alive(message.tenant_id, message.id):
+            return message, "unknown", "preflight_active"
         created = message.created_at or datetime.now(UTC)
         if created.tzinfo is None:
             created = created.replace(tzinfo=UTC)
@@ -221,6 +223,8 @@ async def reconcile_session(session: AsyncSession, tenant_id: int, user_id: int 
             )
         )
         if run is None:
+            if hub.is_live(tenant_id, message.id) or await lease_alive(tenant_id, message.id):
+                continue
             age = datetime.now(UTC) - (message.created_at or datetime.now(UTC))
             if age.total_seconds() < max(15, settings.chat_heartbeat_seconds * 2):
                 continue
@@ -300,6 +304,8 @@ async def recover_running_messages_without_run(limit: int = 100) -> None:
                 select(Message).where(Message.tenant_id == int(tenant_id), Message.id == int(message_id))
             )
             if message is not None and message.status == MessageStatus.RUNNING.value:
+                if hub.is_live(int(tenant_id), int(message_id)) or await lease_alive(int(tenant_id), int(message_id)):
+                    continue
                 await interrupt_message_without_run(session, message, reason="missing_agent_run")
                 await session.commit()
         finally:

@@ -60,8 +60,21 @@ class IntentContextStore:
                 conversation_id=conversation_id,
             )
             self.session.add(row)
-        row.last_resolution = resolution.diagnostic_payload()
-        row.last_request_id = request_id[:64]
+        preserved = {}
+        if row is not None and row.intent_key == "after_sale.analysis" and row.status in {"COLLECTING", "READY"}:
+            origin = (row.last_resolution or {}) if isinstance(row.last_resolution, dict) else {}
+            if origin.get("origin_task") is not None:
+                preserved = {
+                    "origin_task": origin.get("origin_task"),
+                    "origin_message_id": origin.get("origin_message_id"),
+                    "source": origin.get("source"),
+                }
+        payload = resolution.diagnostic_payload()
+        if preserved:
+            payload = {**payload, **preserved}
+        row.last_resolution = payload
+        if not (preserved and row.intent_key == "after_sale.analysis"):
+            row.last_request_id = request_id[:64]
         if entities:
             row.entities = entities[-20:]
         summaries = list(row.message_summaries or [])
@@ -71,18 +84,24 @@ class IntentContextStore:
             )
             row.message_summaries = summaries[-20:]
         if persist_pending and resolution.pending and resolution.resolved_intents:
-            row.status = "COLLECTING"
-            row.intent_key = resolution.resolved_intents[0]
-            row.collected_slots = {
-                name: value for task in resolution.tasks for name, value in task.slots.items()
-            }
-            row.missing_slots = list(resolution.missing_slots)
-            row.expires_at = now + timedelta(seconds=settings.intent_pending_ttl_seconds)
-        elif resolution.cancel_pending:
+            if not (preserved and row.intent_key == "after_sale.analysis"):
+                row.status = "COLLECTING"
+                row.intent_key = resolution.resolved_intents[0]
+                row.collected_slots = {
+                    name: value for task in resolution.tasks for name, value in task.slots.items()
+                }
+                row.missing_slots = list(resolution.missing_slots)
+                row.expires_at = now + timedelta(seconds=settings.intent_pending_ttl_seconds)
+        elif resolution.cancel_pending and not (preserved and row.intent_key == "after_sale.analysis"):
             row.status = "CANCELLED"
             row.intent_key = None
             row.missing_slots = []
-        elif persist_pending and row.status == "COLLECTING" and not resolution.pending:
+        elif (
+            persist_pending
+            and row.status == "COLLECTING"
+            and not resolution.pending
+            and not (preserved and row.intent_key == "after_sale.analysis")
+        ):
             row.status = "READY" if not resolution.missing_slots else row.status
         await self.session.commit()
         await self.session.refresh(row)

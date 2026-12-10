@@ -215,8 +215,6 @@ def build_rag_messages(
     for item in history or []:
         role_value = _hit_field(item, "role")
         content = str(_hit_field(item, "content") or "")
-        if role_value in {"user", "USER"} and content == question:
-            continue
         role = "user" if str(role_value).upper() == "USER" or role_value == "user" else "assistant"
         messages.append({"role": role, "content": content[:800]})
     messages.append({"role": "user", "content": question})
