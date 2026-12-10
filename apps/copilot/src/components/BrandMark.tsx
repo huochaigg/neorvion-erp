@@ -10,9 +10,9 @@ export function BrandMark({ size = 36 }: { size?: number }) {
         width: size,
         height: size,
         borderRadius: Math.round(size * 0.32),
-        color: '#fff',
-        background: 'linear-gradient(135deg, #4F8CFF 0%, #8B5CF6 100%)',
-        boxShadow: '0 8px 20px rgba(99, 102, 241, 0.28)',
+        color: 'var(--nv-primary-text)',
+        background: 'linear-gradient(135deg, var(--nv-primary) 0%, var(--nv-primary-hover) 100%)',
+        boxShadow: '0 8px 20px color-mix(in srgb, var(--nv-primary) 28%, transparent)',
       }}
     >
       <Sparkles size={icon} strokeWidth={2.2} color="#fff" fill="none" />

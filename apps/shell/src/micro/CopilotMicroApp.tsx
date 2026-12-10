@@ -7,6 +7,7 @@ import { fetchCurrentUser } from '@/api/auth';
 import { expireSessionFromShell, getAuthSessionVersion, refreshSessionFromShell } from '@/api/client';
 import { buildMicroAppUrl, getMicroApp } from '@/micro/apps';
 import { consumeLegacyWujieSyncQuery, emitHostNavigate, useMicroHostRouteSync } from '@/micro/route-sync';
+import { getShellThemeSnapshot } from '@/micro/theme-sync';
 import { WujieHost } from '@/micro/wujie-host';
 import { useAuthStore } from '@/stores/auth-store';
 import { useTenantStore } from '@/stores/tenant-store';
@@ -29,6 +30,7 @@ export function CopilotMicroApp() {
       refreshSession: refreshSessionFromShell,
       expireSession: expireSessionFromShell,
       sessionVersion: getAuthSessionVersion,
+      getThemeSnapshot: getShellThemeSnapshot,
     }),
     [token, tenantId, user],
   );
@@ -36,7 +38,7 @@ export function CopilotMicroApp() {
     return <Navigate to={legacy} replace />;
   }
   return (
-    <div className="h-full min-h-full overflow-hidden bg-white">
+    <div className="h-full min-h-full overflow-hidden bg-[var(--nv-bg-container)]">
       {loadFailed ? (
         <div className="flex h-full items-center justify-center p-8">
           <Alert

@@ -25,6 +25,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchCurrentUser, logoutAccount } from '@/api/auth';
 import { invalidatePendingRefresh } from '@/api/client';
 import { fetchMyPermissions, myPermissionsQueryKey } from '@/api/permissions';
+import { ThemeSettingsTrigger } from '@neorvion/theme';
 import { TenantSwitcher } from '@/components/TenantSwitcher';
 import { AppLogo } from '@/components/AppLogo';
 import { getMicroApp, getMicroAppEntryHref } from '@/micro/apps';
@@ -113,6 +114,7 @@ export function ShellLayout({ children }: ShellLayoutProps) {
         </div>
         <Space size={12}>
           <TenantSwitcher />
+          <ThemeSettingsTrigger className="!text-[color:var(--nv-text-header)]" />
           <Dropdown
             menu={{
               items: [
@@ -127,7 +129,7 @@ export function ShellLayout({ children }: ShellLayoutProps) {
               ],
             }}
           >
-            <Space className="cursor-pointer text-white">
+            <Space className="cursor-pointer" style={{ color: 'var(--nv-text-header)' }}>
               <Avatar size={32} icon={<UserOutlined />} />
               <span className="text-sm">{currentUser?.display_name ?? '已登录'}</span>
             </Space>
@@ -140,7 +142,7 @@ export function ShellLayout({ children }: ShellLayoutProps) {
           collapsed={siderCollapsed}
           trigger={null}
           width={220}
-          className="border-r border-slate-200"
+          className="border-r border-[color:var(--nv-border)]"
         >
           <div className="flex h-full flex-col">
             <Menu
@@ -172,7 +174,7 @@ export function ShellLayout({ children }: ShellLayoutProps) {
                 navigate(key);
               }}
             />
-            <div className="border-t border-slate-100 p-2">
+            <div className="border-t border-[color:var(--nv-border)] p-2">
               <Button
                 type="text"
                 block
@@ -186,7 +188,7 @@ export function ShellLayout({ children }: ShellLayoutProps) {
         </Sider>
         <Content className="relative h-full min-h-0 min-w-0 overflow-auto">
           {isSwitching ? (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/70 text-sm text-slate-600">
+            <div className="absolute inset-0 z-10 flex items-center justify-center text-sm text-[color:var(--nv-text-secondary)]" style={{ background: 'var(--nv-overlay)' }}>
               <Spin />
               <span className="ml-3">正在切换企业…</span>
             </div>

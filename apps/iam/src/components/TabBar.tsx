@@ -10,6 +10,7 @@ import {
   type ComponentProps,
   type MouseEvent,
 } from 'react';
+import { useTheme } from '@neorvion/theme';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
 import { getPopupContainer } from '@/lib/runtime';
@@ -35,6 +36,7 @@ function useTabsHydrated() {
 }
 
 export function TabBar() {
+  const { resolved } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const hydrated = useTabsHydrated();
@@ -169,7 +171,7 @@ export function TabBar() {
         <ChromeTabs
           className={styles.chrome}
           draggable
-          darkMode={false}
+          darkMode={resolved.colorScheme === 'dark'}
           tabs={chromeTabs}
           onDragBegin={() => {
             draggingRef.current = true;

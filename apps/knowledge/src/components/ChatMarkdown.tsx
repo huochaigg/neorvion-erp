@@ -23,13 +23,13 @@ function renderInline(text: string): ReactNode[] {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith('`')) {
       nodes.push(
-        <code key={key} className="rounded bg-slate-100 px-1 text-[12px]">
+        <code key={key} className="rounded bg-[var(--nv-bg-hover)] px-1 text-[12px]">
           {token.slice(1, -1)}
         </code>,
       );
     } else {
       nodes.push(
-        <sup key={key} className="mx-0.5 text-[#1890ff]">
+        <sup key={key} className="mx-0.5 text-[color:var(--nv-primary)]">
           {token}
         </sup>,
       );
@@ -53,7 +53,7 @@ export function ChatMarkdown({ text }: ChatMarkdownProps) {
   const safe = escapeHtml(text);
   const blocks = safe.split('\n');
   return (
-    <div className="whitespace-pre-wrap break-words text-[14px] leading-6 text-slate-800">
+    <div className="whitespace-pre-wrap break-words text-[14px] leading-6 text-[color:var(--nv-text-primary)]">
       {blocks.map((line, index) => (
         <span key={index}>
           {renderInline(line)}

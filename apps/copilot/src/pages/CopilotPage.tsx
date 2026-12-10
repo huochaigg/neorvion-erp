@@ -619,7 +619,7 @@ export function CopilotPage() {
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {selected && detail.data?.title && visible.length > 0 ? (
-        <header className="flex h-12 shrink-0 items-center justify-center border-b border-[#E2E8F0]/80 bg-white/70 px-16 text-sm font-medium text-[#0F172A] backdrop-blur">
+        <header className="flex h-12 shrink-0 items-center justify-center border-b border-[color:var(--nv-border)] bg-[color-mix(in_srgb,var(--nv-bg-container)_70%,transparent)] px-16 text-sm font-medium text-[color:var(--nv-text-primary)] backdrop-blur">
           <span className="truncate">{detail.data.title}</span>
         </header>
       ) : null}
@@ -711,12 +711,12 @@ export function CopilotPage() {
             type="button"
             disabled={!lastMessage || running}
             onClick={() => void send(lastMessage)}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#4F46E5] hover:bg-[#EEF2FF] disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[color:var(--nv-primary)] hover:bg-[var(--nv-bg-selected)] disabled:opacity-40"
           >
             <RotateCcw size={12} />
             重试
           </button>
-          <button type="button" onClick={() => setError('')} className="text-[#94A3B8]" aria-label="关闭错误">
+          <button type="button" onClick={() => setError('')} className="text-[color:var(--nv-text-disabled)]" aria-label="关闭错误">
             <X size={14} />
           </button>
         </div>

@@ -7,6 +7,9 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchMyPermissions } from '@/api/permissions';
 import { useErpTenantStore } from '@/stores/tenant-runtime';
 
+const EMPTY_PERMISSIONS: string[] = [];
+const EMPTY_ROLES: string[] = [];
+
 export function usePermissions() {
   const tenantId = useErpTenantStore((state) => state.currentTenantId);
   const query = useQuery({
@@ -17,8 +20,8 @@ export function usePermissions() {
     refetchOnMount: 'always',
     placeholderData: undefined,
   });
-  const permissions = query.data?.permissions ?? [];
-  const roles = query.data?.roles ?? [];
+  const permissions = query.data?.permissions ?? EMPTY_PERMISSIONS;
+  const roles = query.data?.roles ?? EMPTY_ROLES;
 
   return {
     tenantId,

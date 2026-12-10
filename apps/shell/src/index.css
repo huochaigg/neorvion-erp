@@ -1,9 +1,7 @@
 @import 'tailwindcss';
+@import '@neorvion/theme/styles.css';
 
 :root {
-  --nv-bg: #f3f5f8;
-  --nv-header: #0f2744;
-  --nv-primary: #0f4c81;
   --nv-header-height: 56px;
 }
 
@@ -15,8 +13,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--nv-bg);
-  color: #1f2937;
+  background: var(--nv-bg-layout);
+  color: var(--nv-text-primary);
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 

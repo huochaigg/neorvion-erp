@@ -1,7 +1,10 @@
+import { bootstrapTheme } from '@neorvion/theme';
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from './App';
 import './index.css';
+
+bootstrapTheme({ mode: 'auto', appName: 'iam' });
 
 let root: Root | null = null;
 

@@ -1,0 +1,63 @@
+/* 经典浅色默认值，避免首屏在 JS 执行前闪成浏览器白底。 */
+:root,
+:host {
+  color-scheme: light;
+  --nv-bg-layout: #f5f7fa;
+  --nv-bg-container: #ffffff;
+  --nv-bg-elevated: #ffffff;
+  --nv-bg-sidebar: #ffffff;
+  --nv-bg-header: #0d3f8f;
+  --nv-text-primary: #303846;
+  --nv-text-secondary: #667085;
+  --nv-text-disabled: #98a2b3;
+  --nv-text-header: #ffffff;
+  --nv-border: #e4e7ec;
+  --nv-primary: #1677ff;
+  --nv-primary-hover: #4096ff;
+  --nv-primary-active: #0958d9;
+  --nv-primary-text: #ffffff;
+  --nv-bg-hover: #e6f4ff;
+  --nv-bg-active: #bae0ff;
+  --nv-bg-selected: #e6f4ff;
+  --nv-focus: #1677ff;
+  --nv-success: #389e0d;
+  --nv-warning: #d48806;
+  --nv-error: #cf1322;
+  --nv-info: #1677ff;
+  --nv-skeleton: #f0f2f5;
+  --nv-overlay: rgba(0, 0, 0, 0.45);
+  --nv-code-bg: #0f172a;
+  --nv-code-text: #e2e8f0;
+  --nv-bg: var(--nv-bg-layout);
+  --nv-header: var(--nv-bg-header);
+  --nv-header-height: 56px;
+}
+
+html,
+body {
+  background: var(--nv-bg-layout);
+  color: var(--nv-text-primary);
+}
+
+::selection {
+  background: var(--nv-bg-selected);
+  color: var(--nv-text-primary);
+}
+
+* {
+  scrollbar-color: var(--nv-border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--nv-border);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

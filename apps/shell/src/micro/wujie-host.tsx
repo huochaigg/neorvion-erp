@@ -8,6 +8,7 @@ import {
 } from '@/micro/lifecycle';
 import { forgetSandboxContent, probeAliveSandbox, releaseSandbox } from '@/micro/sandbox-health';
 import { setupMicroApp } from '@/micro/setup';
+import { emitShellThemeSnapshot } from '@/micro/theme-sync';
 
 export interface WujieHostProps {
   width?: string;
@@ -177,8 +178,14 @@ export function WujieHost({
           props: optionsRef.current.props,
           plugins: optionsRef.current.plugins,
           degrade: optionsRef.current.degrade,
-          afterMount: optionsRef.current.afterMount,
-          activated: optionsRef.current.activated,
+          afterMount: () => {
+            emitShellThemeSnapshot();
+            optionsRef.current.afterMount?.();
+          },
+          activated: () => {
+            emitShellThemeSnapshot();
+            optionsRef.current.activated?.();
+          },
           loadError: optionsRef.current.loadError,
         });
       } catch (error) {

@@ -76,7 +76,7 @@ export function ChatComposer({
 
   return (
     <div className="copilot-composer-fade pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-5 pt-10">
-      <div className="pointer-events-auto mx-auto flex w-full max-w-[900px] flex-col gap-2 rounded-[20px] border border-[#E2E8F0] bg-white p-3 shadow-[0_12px_40px_rgba(15,23,42,0.08)]">
+      <div className="pointer-events-auto mx-auto flex w-full max-w-[900px] flex-col gap-2 rounded-[20px] border border-[color:var(--nv-border)] bg-[var(--nv-bg-container)] p-3 shadow-[0_12px_40px_color-mix(in_srgb,var(--nv-text-primary)_8%,transparent)]">
         <div className="flex flex-wrap items-center gap-2">
           <Dropdown
             trigger={['click']}
@@ -202,14 +202,18 @@ export function ChatComposer({
               if (canSend) onSend();
             }
           }}
-          className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-sm leading-6 text-[#0F172A] outline-none placeholder:text-[#94A3B8] disabled:cursor-not-allowed"
+          className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-sm leading-6 text-[color:var(--nv-text-primary)] outline-none placeholder:text-[color:var(--nv-text-disabled)] disabled:cursor-not-allowed"
         />
         {running ? (
           <button
             type="button"
             onClick={onStop}
             className="copilot-stop-btn shrink-0"
-            style={{ color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca' }}
+            style={{
+              color: 'var(--nv-error)',
+              background: 'color-mix(in srgb, var(--nv-error) 12%, var(--nv-bg-container))',
+              border: '1px solid color-mix(in srgb, var(--nv-error) 35%, var(--nv-bg-container))',
+            }}
             aria-label="停止生成"
           >
             <Square size={14} color="#dc2626" fill="#dc2626" />
@@ -221,8 +225,8 @@ export function ChatComposer({
             onClick={onSend}
             className="copilot-accent-btn h-10 w-10 shrink-0 rounded-full"
             style={{
-              color: '#fff',
-              background: 'linear-gradient(135deg, #4F8CFF 0%, #8B5CF6 100%)',
+              color: 'var(--nv-primary-text)',
+              background: 'linear-gradient(135deg, var(--nv-primary) 0%, var(--nv-primary-hover) 100%)',
             }}
             aria-label="发送"
           >

@@ -84,7 +84,17 @@ export const useTabsStore = create<TabsStore>()(
         set((state) => pruneInvalidTabs(state, routes));
       },
       pruneForbidden: (permissions) => {
-        set((state) => pruneInvalidTabs(state, routes, permissions));
+        set((state) => {
+          const next = pruneInvalidTabs(state, routes, permissions);
+          if (
+            next.activeKey === state.activeKey &&
+            next.tabs.length === state.tabs.length &&
+            next.tabs.every((tab, index) => tab === state.tabs[index])
+          ) {
+            return state;
+          }
+          return next;
+        });
         return get().activeKey;
       },
       reorder: (orderedKeys) => {

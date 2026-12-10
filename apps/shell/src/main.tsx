@@ -1,8 +1,11 @@
+import { bootstrapTheme } from '@neorvion/theme';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setupMicroApps } from './micro/setup';
 import App from './App';
 import './index.css';
+
+bootstrapTheme({ mode: 'HOST', appName: 'shell' });
 
 
 const container = document.getElementById('root');

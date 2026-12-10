@@ -1,28 +1,12 @@
 import { ApiError } from '@neorvion/shared';
-import { App as AntdApp, ConfigProvider } from 'antd';
-import zhCN from 'antd/locale/zh_CN';
-import type { ReactNode } from 'react';
+import { NeorvionThemeRoot } from '@neorvion/theme';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
+import { bus } from 'wujie';
 import { useTenantQuerySync } from '@/hooks/use-tenant-query-sync';
 import { AntdMessageBridge } from '@/lib/antd-app';
 import { registerQueryClient } from '@/lib/query-client';
-
-const theme = {
-  token: {
-    colorPrimary: '#0f4c81',
-    borderRadius: 6,
-    fontFamily: 'inherit',
-  },
-  components: {
-    Layout: {
-      headerBg: '#0f2744',
-      headerHeight: 56,
-      bodyBg: '#f3f5f8',
-      siderBg: '#ffffff',
-    },
-  },
-};
 
 function getPopupContainer(node?: HTMLElement) {
   if (node) {
@@ -70,12 +54,10 @@ export function AppProviders({ children }: AppProvidersProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ConfigProvider locale={zhCN} theme={theme} getPopupContainer={getPopupContainer}>
-        <AntdApp>
-          <AntdMessageBridge />
-          <TenantAwareQueryLayer queryClient={queryClient}>{children}</TenantAwareQueryLayer>
-        </AntdApp>
-      </ConfigProvider>
+      <NeorvionThemeRoot appName="shell" mode="HOST" hostBus={bus} getPopupContainer={getPopupContainer}>
+        <AntdMessageBridge />
+        <TenantAwareQueryLayer queryClient={queryClient}>{children}</TenantAwareQueryLayer>
+      </NeorvionThemeRoot>
     </QueryClientProvider>
   );
 }

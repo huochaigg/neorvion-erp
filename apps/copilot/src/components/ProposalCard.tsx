@@ -37,9 +37,9 @@ export function ProposalCard({ value, initialExecution, onChanged }: {value:Acti
     finally { setBusy(false); }
   };
   const confirm = async () => { setBusy(true); try { const ticket=await createConfirmation(value); const result=await confirmExecution(ticket); setExecution(result); setConfirmOpen(false); message.success(result.status==='WAITING_APPROVAL'?'已提交审批':'已提交受控执行'); } catch(error) { message.error(error instanceof Error?error.message:'确认失败'); } finally {setBusy(false);} };
-  return <div className="rounded-2xl border border-[#C7D2FE] bg-white p-4 shadow-[0_8px_24px_rgba(79,70,229,0.08)]">
+  return <div className="rounded-2xl border border-[color:var(--nv-primary)] bg-[var(--nv-bg-container)] p-4 shadow-[0_8px_24px_color-mix(in_srgb,var(--nv-primary)_8%,transparent)]">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><div className="font-semibold text-[#0F172A]">{LABELS[value.action_type]}</div><div className="text-xs text-[#94A3B8]">草稿 #{value.id} · 版本 {value.current_revision}</div></div>
+      <div><div className="font-semibold text-[color:var(--nv-text-primary)]">{LABELS[value.action_type]}</div><div className="text-xs text-[color:var(--nv-text-disabled)]">草稿 #{value.id} · 版本 {value.current_revision}</div></div>
       <Tag color={COLORS[value.status]}>{value.status}</Tag>
     </div>
     <div className="mt-3"><ValidationResult value={value.validation} /></div>
@@ -51,7 +51,7 @@ export function ProposalCard({ value, initialExecution, onChanged }: {value:Acti
       {visibleExecution&&<Button onClick={()=>setExecutionOpen(true)}><ExecutionStatus value={visibleExecution.status}/></Button>}
       <Button danger icon={<Ban size={14}/>} disabled={immutable} onClick={()=>Modal.confirm({title:'取消这个业务草稿？',content:'取消后不能继续编辑或预检。',onOk:()=>run(()=>cancelProposal(value),'草稿已取消')})}>取消</Button>
     </div>
-    <div className="mt-3 text-xs text-[#64748B]">{!allowed ? '当前权限不允许操作此草稿。' : 'V6 只有显式确认、必要审批和执行前复核全部通过后，才会在 ERP 创建草稿单据。'}</div>
+    <div className="mt-3 text-xs text-[color:var(--nv-text-secondary)]">{!allowed ? '当前权限不允许操作此草稿。' : 'V6 只有显式确认、必要审批和执行前复核全部通过后，才会在 ERP 创建草稿单据。'}</div>
     <ProposalDetail open={detail} proposal={value} busy={busy} onClose={()=>setDetail(false)} onSave={async(payload)=>{await run(()=>updateProposal(value,payload),'草稿已保存');setDetail(false);}} />
     <ConfirmationDialog open={confirmOpen} proposal={value} busy={busy} onCancel={()=>setConfirmOpen(false)} onConfirm={()=>void confirm()}/>
     {visibleExecution&&<ExecutionDetail id={visibleExecution.id} open={executionOpen} onClose={()=>setExecutionOpen(false)}/>}

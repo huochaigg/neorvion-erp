@@ -7,6 +7,8 @@ export interface ShellToErpProps {
   refreshSession?: () => Promise<string>;
   expireSession?: () => void;
   sessionVersion?: () => number;
+  /** 子应用启动或 KeepAlive 激活时拉取宿主主题快照。返回 ThemeSnapshot。 */
+  getThemeSnapshot?: () => unknown;
 }
 
 export interface ShellUserSnapshot {
@@ -16,6 +18,7 @@ export interface ShellUserSnapshot {
 
 export const SHELL_EVENTS = {
   tenantChanged: 'shell:tenant-changed',
+  themeChanged: 'shell:theme-changed',
   navigate: 'shell:navigate',
 } as const;
 

@@ -1,8 +1,7 @@
 import { ApiError } from '@neorvion/shared';
+import { NeorvionThemeRoot } from '@neorvion/theme';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { isCancel } from 'axios';
-import { App as AntApp, ConfigProvider } from 'antd';
-import zhCN from 'antd/locale/zh_CN';
 import { lazy, Suspense, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { WorkbenchLayout } from '@/components/WorkbenchLayout';
@@ -80,33 +79,18 @@ export function App() {
   );
   return (
     <QueryClientProvider client={client}>
-      <ConfigProvider
-        locale={zhCN}
+      <NeorvionThemeRoot
+        appName="copilot"
         getPopupContainer={getPopupContainer}
-        theme={{
-          cssVar: { prefix: 'copilot-theme' },
-          token: {
-            colorPrimary: '#6366F1',
-            colorText: '#0F172A',
-            colorTextSecondary: '#64748B',
-            colorBorder: '#E2E8F0',
-            colorBgLayout: '#F8FAFC',
-            borderRadius: 14,
-            fontFamily: 'inherit',
-          },
-          components: {
-            Button: { primaryShadow: 'none' },
-          },
-        }}
+        borderRadius={14}
+        className="h-full min-h-0 flex-1"
       >
-        <AntApp className="h-full min-h-0 flex-1">
-          <BrowserRouter>
-            <WujieRouteBridge />
-            <TenantBridge />
-            <TenantWorkspace />
-          </BrowserRouter>
-        </AntApp>
-      </ConfigProvider>
+        <BrowserRouter>
+          <WujieRouteBridge />
+          <TenantBridge />
+          <TenantWorkspace />
+        </BrowserRouter>
+      </NeorvionThemeRoot>
     </QueryClientProvider>
   );
 }

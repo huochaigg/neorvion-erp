@@ -8,11 +8,11 @@
 }
 
 .ready {
-  background: #ecfdf5;
-  color: #047857;
+  background: color-mix(in srgb, var(--nv-success) 14%, var(--nv-bg-container));
+  color: var(--nv-success);
 }
 
 .pending {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--nv-bg-selected);
+  color: var(--nv-primary);
 }

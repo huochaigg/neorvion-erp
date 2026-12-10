@@ -12,7 +12,7 @@
     "dev:iam": "pnpm --filter @neorvion/iam dev",
     "build": "pnpm --filter @neorvion/shell --filter @neorvion/erp --filter @neorvion/knowledge --filter @neorvion/copilot --filter @neorvion/iam run build",
     "lint": "pnpm --filter @neorvion/shell --filter @neorvion/erp --filter @neorvion/knowledge --filter @neorvion/copilot --filter @neorvion/iam run lint",
-    "test": "pnpm --filter @neorvion/shell test && pnpm --filter @neorvion/erp test && pnpm --filter @neorvion/knowledge test && pnpm --filter @neorvion/iam test",
+    "test": "pnpm --filter @neorvion/theme test && pnpm --filter @neorvion/shell test && pnpm --filter @neorvion/erp test && pnpm --filter @neorvion/knowledge test && pnpm --filter @neorvion/iam test",
     "format": "prettier --write ."
   },
   "devDependencies": {

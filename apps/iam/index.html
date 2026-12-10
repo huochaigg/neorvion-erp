@@ -1,10 +1,53 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-nv-theme-app="iam">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Neorvion IAM · 权限中心</title>
+    <script>
+      (function () {
+        try {
+          var app = document.documentElement.getAttribute('data-nv-theme-app') || 'iam';
+          var presets = {
+            'classic-light': ['#F5F7FA', '#303846', 'light'],
+            'soft-light': ['#EAEDEB', '#3D4642', 'light'],
+            'soft-dark': ['#181A1F', '#D5D9E0', 'dark'],
+            graphite: ['#141414', '#D9D9D9', 'dark'],
+            ocean: ['#111827', '#D7E0ED', 'dark'],
+            'warm-gray': ['#E8E3D9', '#514B42', 'light'],
+          };
+          var seed = null;
+          var getter = window.$wujie && window.$wujie.props && window.$wujie.props.getThemeSnapshot;
+          var snap = typeof getter === 'function' ? getter() : null;
+          if (snap && snap.resolved && snap.resolved.seed) {
+            seed = [snap.resolved.seed.background, snap.resolved.seed.text, snap.resolved.seed.colorScheme];
+          } else if (!window.__POWERED_BY_WUJIE__) {
+            var key = 'neorvion:theme:v1:' + app + ':standalone';
+            var pref = JSON.parse(localStorage.getItem(key) || 'null');
+            var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var id = pref && pref.followSystem ? (dark ? 'soft-dark' : 'classic-light') : pref && pref.presetId;
+            if (pref && pref.presetId === 'custom' && pref.custom && !pref.followSystem) {
+              seed = [
+                pref.custom.background,
+                pref.custom.text || presets['classic-light'][1],
+                pref.custom.colorScheme || 'light',
+              ];
+            } else {
+              seed = presets[id] || presets['classic-light'];
+            }
+          }
+          if (!seed) seed = presets['classic-light'];
+          var root = document.documentElement;
+          root.style.backgroundColor = seed[0];
+          root.style.color = seed[1];
+          root.style.colorScheme = seed[2];
+          root.setAttribute('data-nv-scheme', seed[2]);
+          root.style.setProperty('--nv-bg-layout', seed[0]);
+          root.style.setProperty('--nv-text-primary', seed[1]);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

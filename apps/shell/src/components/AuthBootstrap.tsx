@@ -61,7 +61,7 @@ export function AuthBootstrap({ children }: AuthBootstrapProps) {
 
   if (status === 'initializing') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f3f5f8] text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--nv-bg-layout)] text-sm text-[color:var(--nv-text-secondary)]">
         正在恢复登录状态…
       </div>
     );

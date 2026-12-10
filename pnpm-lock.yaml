@@ -121,6 +121,9 @@ importers:
       '@neorvion/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@neorvion/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@tanstack/react-query':
         specifier: ^5.90.2
         version: 5.103.2(react@19.3.0)
@@ -200,6 +203,9 @@ importers:
       '@neorvion/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@neorvion/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@sinm/react-chrome-tabs':
         specifier: ^2.6.3
         version: 2.6.3(lightningcss@1.33.0)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -288,6 +294,9 @@ importers:
       '@neorvion/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@neorvion/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@sinm/react-chrome-tabs':
         specifier: ^2.6.3
         version: 2.6.3(lightningcss@1.33.0)(postcss@8.5.28)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -376,6 +385,9 @@ importers:
       '@neorvion/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@neorvion/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@tanstack/react-query':
         specifier: ^5.90.2
         version: 5.103.2(react@19.3.0)
@@ -458,6 +470,9 @@ importers:
       '@neorvion/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@neorvion/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@tanstack/react-query':
         specifier: ^5.90.2
         version: 5.103.2(react@19.3.0)
@@ -533,6 +548,33 @@ importers:
         version: 5.0.2(@types/node@24.13.6)(vite@8.3.0(@types/node@24.13.6)(jiti@2.7.0)(sass@1.105.0)(terser@5.51.2))
 
   packages/shared: {}
+
+  packages/theme:
+    devDependencies:
+      '@ant-design/icons':
+        specifier: ^6.1.0
+        version: 6.3.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.2.7
+        version: 19.3.0(@types/react@19.3.0)
+      antd:
+        specifier: ^6.1.1
+        version: 6.6.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      react:
+        specifier: ^19.2.8
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.2.8
+        version: 19.3.0(react@19.3.0)
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.2
+        version: 5.0.2(@types/node@24.13.6)(vite@8.3.0(@types/node@24.13.6)(jiti@2.7.0)(sass@1.105.0)(terser@5.51.2))
 
 packages:
 

@@ -7,7 +7,7 @@
   height: 42px;
   padding: 6px 8px 0 4px;
   border-radius: 0;
-  background: var(--erp-theme-menu-item-selected-bg);
+  background: var(--nv-bg-selected);
   font-size: 13px;
 
   :global {
@@ -20,19 +20,19 @@
     }
 
     .chrome-tab .chrome-tab-title {
-      color: #475569;
+      color: var(--nv-text-secondary);
     }
 
     .chrome-tab[active] .chrome-tab-title {
-      color: #0f2744;
+      color: var(--nv-text-primary);
     }
 
     .chrome-tab .chrome-tab-background > svg .chrome-tab-geometry {
-      fill: #e8edf2;
+      fill: var(--nv-bg-container);
     }
 
     .chrome-tab .chrome-tab-close:hover {
-      background-color: #e2e8f0;
+      background-color: var(--nv-bg-hover);
     }
   }
 }

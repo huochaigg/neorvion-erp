@@ -1,4 +1,5 @@
-import { Layout, Menu, Tag } from 'antd';
+import { ThemeSettingsTrigger } from '@neorvion/theme';
+import { Layout, Menu, Space, Tag } from 'antd';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -44,8 +45,13 @@ export function ErpLayout({ children }: ErpLayoutProps) {
     <Layout className="h-full min-h-0 overflow-hidden">
       {embedded ? null : (
         <Header className="flex shrink-0 items-center justify-between px-4">
-          <span className="text-sm font-semibold text-white">Neorvion ERP · 独立运行</span>
-          <Tag color="gold">开发调试</Tag>
+          <span className="text-sm font-semibold" style={{ color: 'var(--nv-text-header)' }}>
+            Neorvion ERP · 独立运行
+          </span>
+          <Space>
+            <ThemeSettingsTrigger variant="button" />
+            <Tag color="gold">开发调试</Tag>
+          </Space>
         </Header>
       )}
       <Layout className="min-h-0 flex-1 overflow-hidden">
@@ -54,7 +60,7 @@ export function ErpLayout({ children }: ErpLayoutProps) {
           collapsed={siderCollapsed}
           onCollapse={setSiderCollapsed}
           width={208}
-          className="border-r border-slate-200"
+          className="border-r border-[color:var(--nv-border)]"
         >
           <Menu
             mode="inline"

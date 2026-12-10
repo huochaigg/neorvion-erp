@@ -11,11 +11,11 @@ function renderInline(text: string): ReactNode[] {
     const token = match[0];
     nodes.push(
       token.startsWith('**') ? (
-        <strong key={key} className="font-semibold text-[#0F172A]">
+        <strong key={key} className="font-semibold text-[color:var(--nv-text-primary)]">
           {token.slice(2, -2)}
         </strong>
       ) : (
-        <code key={key} className="rounded-md bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[12px] text-[#334155]">
+        <code key={key} className="rounded-md bg-[var(--nv-bg-hover)] px-1.5 py-0.5 font-mono text-[12px] text-[color:var(--nv-text-primary)]">
           {token.slice(1, -1)}
         </code>
       ),
@@ -169,12 +169,12 @@ export function parseMarkdownBlocks(text: string): Block[] {
 export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string }) {
   const blocks = parseMarkdownBlocks(text);
   return (
-    <div className="space-y-3 text-[15px] leading-7 text-[#0F172A]">
+    <div className="space-y-3 text-[15px] leading-7 text-[color:var(--nv-text-primary)]">
       {blocks.map((block, index) => {
         if (block.type === 'heading') {
           const Tag = block.level === 1 ? 'h3' : block.level === 2 ? 'h4' : 'h5';
           return (
-            <Tag key={index} className="font-semibold tracking-tight text-[#0F172A]">
+            <Tag key={index} className="font-semibold tracking-tight text-[color:var(--nv-text-primary)]">
               {renderInline(block.text)}
             </Tag>
           );
@@ -183,7 +183,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
           return (
             <blockquote
               key={index}
-              className="border-l-[3px] border-[#C7D2FE] bg-[#F8FAFC] px-4 py-2 text-[#475569]"
+              className="border-l-[3px] border-[color:var(--nv-primary)] bg-[var(--nv-bg-layout)] px-4 py-2 text-[color:var(--nv-text-secondary)]"
             >
               {renderInline(block.text)}
             </blockquote>
@@ -193,7 +193,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
           return (
             <pre
               key={index}
-              className="overflow-x-auto rounded-xl bg-[#0F172A] px-4 py-3 font-mono text-[12px] leading-6 text-slate-100"
+              className="overflow-x-auto rounded-xl bg-[var(--nv-code-bg)] px-4 py-3 font-mono text-[12px] leading-6 text-[color:var(--nv-code-text)]"
             >
               {block.text}
             </pre>
@@ -204,7 +204,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
           return (
             <ListTag
               key={index}
-              className={`space-y-1 pl-5 ${block.ordered ? 'list-decimal' : 'list-disc'} text-[#334155]`}
+              className={`space-y-1 pl-5 ${block.ordered ? 'list-decimal' : 'list-disc'} text-[color:var(--nv-text-primary)]`}
             >
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex}>{renderInline(item)}</li>
@@ -214,9 +214,9 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
         }
         if (block.type === 'table') {
           return (
-            <div key={index} className="overflow-x-auto rounded-xl border border-[#E2E8F0]">
+            <div key={index} className="overflow-x-auto rounded-xl border border-[color:var(--nv-border)]">
               <table className="min-w-full text-left text-[13px]">
-                <thead className="bg-[#F8FAFC] text-[#64748B]">
+                <thead className="bg-[var(--nv-bg-layout)] text-[color:var(--nv-text-secondary)]">
                   <tr>
                     {block.headers.map((header, headerIndex) => (
                       <th key={headerIndex} className="px-3 py-2 font-medium">
@@ -229,7 +229,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
                   {block.rows.map((row, rowIndex) => (
                     <tr key={rowIndex} className="border-t border-[#E2E8F0]">
                       {row.map((cell, cellIndex) => (
-                        <td key={cellIndex} className="px-3 py-2 text-[#334155]">
+                        <td key={cellIndex} className="px-3 py-2 text-[color:var(--nv-text-primary)]">
                           {renderInline(cell)}
                         </td>
                       ))}

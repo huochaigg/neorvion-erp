@@ -22,6 +22,7 @@ import {
   listConversations,
   renameConversation,
 } from '@/api/conversations';
+import { ThemeSettingsTrigger } from '@neorvion/theme';
 import { BrandMark } from '@/components/BrandMark';
 import { useCopilotStore } from '@/store';
 
@@ -117,7 +118,7 @@ export function Sidebar({
 
   return (
     <aside
-      className={`flex h-full min-h-0 flex-col border-r border-[#E2E8F0] bg-white/90 backdrop-blur-sm transition-[width] duration-200 ${
+      className={`flex h-full min-h-0 flex-col border-r border-[color:var(--nv-border)] bg-white/90 backdrop-blur-sm transition-[width] duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[260px]'
       } ${narrow ? 'shadow-[8px_0_24px_rgba(15,23,42,0.08)]' : ''}`}
     >
@@ -125,8 +126,8 @@ export function Sidebar({
         <BrandMark size={36} />
         {collapsed ? null : (
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-[#0F172A]">Neorvion AI</div>
-            <div className="truncate text-xs text-[#64748B]">企业智能工作台</div>
+            <div className="truncate text-sm font-semibold text-[color:var(--nv-text-primary)]">Neorvion AI</div>
+            <div className="truncate text-xs text-[color:var(--nv-text-secondary)]">企业智能工作台</div>
           </div>
         )}
       </div>
@@ -142,7 +143,7 @@ export function Sidebar({
           return (
             <div key={group.label}>
               {collapsed ? null : (
-                <div className="mb-1 px-3 text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
+                <div className="mb-1 px-3 text-[11px] font-medium uppercase tracking-wider text-[color:var(--nv-text-disabled)]">
                   {group.label}
                 </div>
               )}
@@ -155,8 +156,8 @@ export function Sidebar({
                     className={({ isActive }) =>
                       `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
                         isActive
-                          ? 'bg-[#EEF2FF] font-medium text-[#4F46E5]'
-                          : 'text-[#475569] hover:bg-[#F8FAFC]'
+                          ? 'bg-[var(--nv-bg-selected)] font-medium text-[color:var(--nv-primary)]'
+                          : 'text-[color:var(--nv-text-secondary)] hover:bg-[var(--nv-bg-hover)]'
                       } ${collapsed ? 'justify-center px-0' : ''}`
                     }
                     title={item.label}
@@ -166,7 +167,7 @@ export function Sidebar({
                       <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                         <span className="truncate">{item.label}</span>
                         {'comingSoon' in item && item.comingSoon ? (
-                          <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] text-[#64748B]">
+                          <span className="rounded-full bg-[var(--nv-bg-hover)] px-2 py-0.5 text-[10px] text-[color:var(--nv-text-secondary)]">
                             即将上线
                           </span>
                         ) : null}
@@ -181,7 +182,7 @@ export function Sidebar({
       </nav>
       {chatActive ? (
         <>
-          <div className="mx-4 my-3 h-px bg-[#E2E8F0]" />
+          <div className="mx-4 my-3 h-px bg-[var(--nv-border)]" />
           {collapsed ? (
             <div className="flex justify-center px-3">
               <button
@@ -190,8 +191,8 @@ export function Sidebar({
                 onClick={() => create.mutate()}
                 className="copilot-accent-btn h-10 w-10 rounded-xl"
                 style={{
-                  color: '#fff',
-                  background: 'linear-gradient(135deg, #4F8CFF 0%, #8B5CF6 100%)',
+                  color: 'var(--nv-primary-text)',
+                  background: 'linear-gradient(135deg, var(--nv-primary) 0%, var(--nv-primary-hover) 100%)',
                 }}
               >
                 <Plus size={18} color="#fff" />
@@ -205,20 +206,20 @@ export function Sidebar({
                 disabled={create.isPending}
                 className="copilot-accent-btn w-full rounded-xl px-3 py-2.5 text-sm font-medium"
                 style={{
-                  color: '#fff',
-                  background: 'linear-gradient(135deg, #4F8CFF 0%, #8B5CF6 100%)',
+                  color: 'var(--nv-primary-text)',
+                  background: 'linear-gradient(135deg, var(--nv-primary) 0%, var(--nv-primary-hover) 100%)',
                 }}
               >
                 <Plus size={16} color="#fff" />
                 新建对话
               </button>
-              <label className="mt-3 flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[#94A3B8]">
+              <label className="mt-3 flex items-center gap-2 rounded-xl border border-[color:var(--nv-border)] bg-[var(--nv-bg-layout)] px-3 py-2 text-[color:var(--nv-text-disabled)]">
                 <Search size={14} />
                 <input
                   value={keyword}
                   onChange={(event) => setKeyword(event.target.value)}
                   placeholder="搜索会话"
-                  className="w-full bg-transparent text-sm text-[#0F172A] outline-none placeholder:text-[#94A3B8]"
+                  className="w-full bg-transparent text-sm text-[color:var(--nv-text-primary)] outline-none placeholder:text-[color:var(--nv-text-disabled)]"
                 />
               </label>
             </div>
@@ -229,22 +230,22 @@ export function Sidebar({
                 <Skeleton active paragraph={{ rows: 6 }} title={false} />
               </div>
             ) : visible.length === 0 ? (
-              <div className="px-3 py-8 text-center text-xs text-[#94A3B8]">暂无会话</div>
+              <div className="px-3 py-8 text-center text-xs text-[color:var(--nv-text-disabled)]">暂无会话</div>
             ) : (
               visible.map((item) => (
                 <div
                   key={item.id}
                   className={`group mb-1 flex h-9 cursor-pointer items-center rounded-xl px-2 transition ${
                     selectedId === item.id
-                      ? 'bg-[#EEF2FF] text-[#4F46E5]'
-                      : 'text-[#334155] hover:bg-[#F8FAFC]'
+                      ? 'bg-[var(--nv-bg-selected)] text-[color:var(--nv-primary)]'
+                      : 'text-[color:var(--nv-text-primary)] hover:bg-[var(--nv-bg-hover)]'
                   }`}
                   onClick={() => openConversation(item.id)}
                 >
                   <div className="min-w-0 flex-1 truncate px-1 text-sm leading-5">{item.title}</div>
                   <button
                     type="button"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] opacity-0 transition hover:bg-white hover:text-[#6366F1] group-hover:opacity-100"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[color:var(--nv-text-disabled)] opacity-0 transition hover:bg-[var(--nv-bg-container)] hover:text-[color:var(--nv-primary)] group-hover:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
                       let value = item.title;
@@ -262,7 +263,7 @@ export function Sidebar({
                   </button>
                   <button
                     type="button"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] opacity-0 transition hover:bg-white hover:text-rose-500 group-hover:opacity-100"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[color:var(--nv-text-disabled)] opacity-0 transition hover:bg-white hover:text-rose-500 group-hover:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
                       Modal.confirm({ title: '删除会话？', onOk: () => remove(item.id) });
@@ -277,7 +278,7 @@ export function Sidebar({
             {collapsed || !hasMore ? null : (
               <button
                 type="button"
-                className="mb-3 w-full py-2 text-xs text-[#6366F1] hover:underline"
+                className="mb-3 w-full py-2 text-xs text-[color:var(--nv-primary)] hover:underline"
                 onClick={() => setPageSize((value) => Math.min(100, value + 20))}
               >
                 加载更多
@@ -288,16 +289,19 @@ export function Sidebar({
       ) : (
         <div className="min-h-4 flex-1" />
       )}
-      <div className={`border-t border-[#E2E8F0] p-3 ${collapsed ? 'flex justify-center' : ''}`}>
+      <div className={`border-t border-[color:var(--nv-border)] p-3 ${collapsed ? 'flex justify-center' : ''}`}>
         {collapsed ? null : (
-          <div className="mb-2 px-1 text-[11px] leading-5 text-[#94A3B8]">
+          <div className="mb-2 px-1 text-[11px] leading-5 text-[color:var(--nv-text-disabled)]">
             Neorvion AI 工作台 · 草稿不会自动执行
           </div>
         )}
+        <div className={`mb-2 ${collapsed ? 'flex justify-center' : ''}`}>
+          <ThemeSettingsTrigger variant={collapsed ? 'icon' : 'button'} />
+        </div>
         <button
           type="button"
           onClick={onToggle}
-          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl text-[#64748B] transition hover:bg-[#F8FAFC]"
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl text-[color:var(--nv-text-secondary)] transition hover:bg-[var(--nv-bg-hover)]"
           aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
         >
           {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}

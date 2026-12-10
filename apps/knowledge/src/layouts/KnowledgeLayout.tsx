@@ -12,7 +12,8 @@ import {
   SearchOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import { Layout, Menu, Tag } from 'antd';
+import { ThemeSettingsTrigger } from '@neorvion/theme';
+import { Layout, Menu, Space, Tag } from 'antd';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isEmbeddedInWujie } from '@/lib/runtime';
@@ -46,15 +47,20 @@ export function KnowledgeLayout({ children }: KnowledgeLayoutProps) {
   ).find((path) => location.pathname === path || location.pathname.startsWith(`${path}/`)) ?? '/workbench';
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#f3f5f8]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--nv-bg-layout)]">
       {embedded ? null : (
-        <header className="flex shrink-0 items-center justify-between bg-[#102a43] px-4 py-3">
-          <span className="text-sm font-semibold text-white">Neorvion Knowledge · 独立运行</span>
-          <Tag color="gold">开发调试</Tag>
+        <header className="flex shrink-0 items-center justify-between px-4 py-3" style={{ background: 'var(--nv-bg-header)' }}>
+          <span className="text-sm font-semibold" style={{ color: 'var(--nv-text-header)' }}>
+            Neorvion Knowledge · 独立运行
+          </span>
+          <Space>
+            <ThemeSettingsTrigger variant="button" />
+            <Tag color="gold">开发调试</Tag>
+          </Space>
         </header>
       )}
       <Layout className="min-h-0 flex-1 overflow-hidden">
-        <Sider width={200} className="border-r border-slate-200 bg-white">
+        <Sider width={200} className="border-r border-[color:var(--nv-border)]">
           <Menu
             mode="inline"
             selectedKeys={[selectedKey]}
@@ -90,7 +96,7 @@ export function KnowledgeLayout({ children }: KnowledgeLayoutProps) {
             onClick={({ key }) => navigate(key)}
           />
         </Sider>
-        <Content className="min-h-0 min-w-0 flex-1 overflow-hidden bg-white px-5 pb-4 pt-4">
+        <Content className="min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--nv-bg-container)] px-5 pb-4 pt-4">
           {children}
         </Content>
       </Layout>

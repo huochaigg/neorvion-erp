@@ -10,7 +10,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"],
-      "@neorvion/shared": ["../../packages/shared/src/index.ts"]
+      "@neorvion/shared": ["../../packages/shared/src/index.ts"],
+      "@neorvion/theme": ["../../packages/theme/src/index.ts"]
     },
 
     "moduleResolution": "bundler",

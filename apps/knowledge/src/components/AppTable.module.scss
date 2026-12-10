@@ -57,5 +57,5 @@
 }
 
 :global(.knowledge-eval-selected) > td {
-  background: #f0f9ff !important;
+  background: var(--nv-bg-selected) !important;
 }

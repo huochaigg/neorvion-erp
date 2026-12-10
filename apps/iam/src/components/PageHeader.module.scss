@@ -16,11 +16,11 @@
   margin: 0;
   font-size: 20px;
   font-weight: 650;
-  color: #0f2744;
+  color: var(--nv-text-primary);
 }
 
 .description {
   margin: 0;
-  color: #64748b;
+  color: var(--nv-text-secondary);
   font-size: 13px;
 }

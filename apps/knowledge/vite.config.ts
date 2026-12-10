@@ -27,6 +27,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(rootDir, 'src'),
+      '@neorvion/theme/styles.css': path.resolve(rootDir, '../../packages/theme/src/styles/tokens.css'),
+      '@neorvion/theme': path.resolve(rootDir, '../../packages/theme/src/index.ts'),
     },
   },
   css: {

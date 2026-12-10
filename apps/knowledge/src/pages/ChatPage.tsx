@@ -225,7 +225,7 @@ export function ChatPage() {
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden">
-      <aside className="flex w-[260px] shrink-0 flex-col border-r border-slate-200 bg-[#fafbfc]">
+      <aside className="flex w-[260px] shrink-0 flex-col border-r border-[color:var(--nv-border)] bg-[var(--nv-bg-layout)]">
         <div className="flex items-center justify-between px-3 py-3">
           <span className="text-sm font-medium">会话</span>
           <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => createMutation.mutate()}>
@@ -258,7 +258,9 @@ export function ChatPage() {
               <div
                 key={item.id}
                 className={`flex cursor-pointer items-center justify-between px-3 py-2 text-sm ${
-                  item.id === conversationId ? 'bg-white text-[#1890ff]' : 'text-slate-700'
+                  item.id === conversationId
+                    ? 'bg-[var(--nv-bg-container)] text-[color:var(--nv-primary)]'
+                    : 'text-[color:var(--nv-text-primary)]'
                 }`}
                 onClick={() => navigate(`/chat/${item.id}`)}
               >
@@ -291,7 +293,9 @@ export function ChatPage() {
                 <div key={item.id} className={`mb-4 ${item.role === KNOWLEDGE_MESSAGE_ROLE.user ? 'text-right' : ''}`}>
                   <div
                     className={`inline-block max-w-[80%] rounded-lg px-3 py-2 text-left ${
-                      item.role === KNOWLEDGE_MESSAGE_ROLE.user ? 'bg-[#e6f4ff]' : 'bg-slate-50'
+                      item.role === KNOWLEDGE_MESSAGE_ROLE.user
+                        ? 'bg-[var(--nv-bg-selected)]'
+                        : 'bg-[var(--nv-bg-layout)]'
                     }`}
                   >
                     {item.role === KNOWLEDGE_MESSAGE_ROLE.assistant ? (

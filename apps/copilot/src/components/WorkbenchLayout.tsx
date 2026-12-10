@@ -37,7 +37,7 @@ export function WorkbenchLayout() {
   }
   if (permission.isPending) {
     return (
-      <div className="flex h-full items-center justify-center bg-[#F8FAFC]">
+      <div className="flex h-full items-center justify-center bg-[var(--nv-bg-layout)]">
         <Spin />
       </div>
     );
@@ -59,7 +59,7 @@ export function WorkbenchLayout() {
 
   const hideSidebar = narrow && !mobileOpen;
   return (
-    <div className="relative flex h-full min-h-0 bg-[#F8FAFC]">
+    <div className="relative flex h-full min-h-0 bg-[var(--nv-bg-layout)]">
       {hideSidebar ? null : (
         <>
           {narrow ? (
@@ -86,7 +86,7 @@ export function WorkbenchLayout() {
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="absolute left-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#64748B] shadow-sm"
+            className="absolute left-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--nv-border)] bg-[var(--nv-bg-container)] text-[color:var(--nv-text-secondary)] shadow-sm"
             aria-label="打开导航"
           >
             <PanelLeftOpen size={18} />

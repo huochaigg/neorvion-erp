@@ -4,6 +4,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsCoreOption } from 'echarts/core';
+import { useTheme } from '@neorvion/theme';
 import { useEffect, useRef } from 'react';
 
 echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
@@ -23,6 +24,7 @@ export function AnalyticsChart({
   empty = false,
   height = 280,
 }: AnalyticsChartProps) {
+  const { resolved } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
@@ -48,15 +50,29 @@ export function AnalyticsChart({
     if (!chartRef.current || !option || loading || error || empty) {
       return;
     }
-    chartRef.current.setOption(option, true);
+    const tokens = resolved.tokens;
+    chartRef.current.setOption(
+      {
+        ...option,
+        backgroundColor: 'transparent',
+        textStyle: { color: tokens.textSecondary },
+        tooltip: {
+          ...(typeof option.tooltip === 'object' && option.tooltip ? option.tooltip : {}),
+          backgroundColor: tokens.bgElevated,
+          borderColor: tokens.border,
+          textStyle: { color: tokens.textPrimary },
+        },
+      },
+      true,
+    );
     chartRef.current.resize();
-  }, [option, loading, error, empty]);
+  }, [option, loading, error, empty, resolved.tokens]);
 
   return (
     <div className="relative w-full" style={{ height }}>
       <div ref={containerRef} className="h-full w-full" />
       {loading ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-white/70">
+        <div className="absolute inset-0 flex items-center justify-center" style={{ background: 'var(--nv-overlay)' }}>
           <Spin />
         </div>
       ) : null}
